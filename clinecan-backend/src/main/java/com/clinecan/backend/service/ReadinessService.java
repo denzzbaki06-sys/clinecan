@@ -17,6 +17,13 @@ public class ReadinessService {
             var daemon=runner.run(List.of("docker","version","--format","{{.Server.Version}}"),2,1000);
             sandbox=daemon.exitCode()==0 ? (runner.run(List.of("docker","image","inspect",settings.image(),"--format","{{.Id}}"),2,1000).exitCode()==0 ? "READY" : "IMAGE_MISSING") : "UNAVAILABLE";
         } catch(Exception ignored) { sandbox="UNAVAILABLE"; }
-        cached=new Status("READY",sandbox,agent.generationMode(),"LLM".equals(agent.generationMode()),"READY".equals(sandbox)?"Yerel derleme hazır.":"Docker ve sandbox imajını kontrol et."); checked=System.currentTimeMillis(); return cached;
+        String message = switch (sandbox) {
+            case "READY" -> "Yerel derleme hazır.";
+            case "DISABLED" -> "Docker derlemesi devre dışı.";
+            default -> "Docker ve sandbox imajını kontrol et.";
+        };
+        cached = new Status("READY", sandbox, agent.generationMode(), "LLM".equals(agent.generationMode()), message);
+        checked = System.currentTimeMillis();
+        return cached;
     }
 }

@@ -3,18 +3,20 @@ export function PromptComposer({
   prompt,
   onChange,
   onSubmit,
+  connected,
   busy,
   error,
 }: {
   prompt: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
+  connected: boolean;
   busy: boolean;
   error: string;
 }) {
   function submit(e: FormEvent) {
     e.preventDefault();
-    onSubmit();
+    if (connected && !busy) onSubmit();
   }
   return (
     <form className="composer" onSubmit={submit}>
@@ -33,7 +35,7 @@ export function PromptComposer({
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
             e.preventDefault();
-            if (!busy) onSubmit();
+            if (connected && !busy) onSubmit();
           }
         }}
       />
@@ -46,7 +48,7 @@ export function PromptComposer({
           {busy ? "Can üzerinde çalışıyor" : "Fikrinden ilk dosyaya"}
           <small>⌘ / Ctrl + Enter</small>
         </span>
-        <button className="primary" disabled={busy} type="submit">
+        <button className="primary" disabled={busy || !connected} type="submit">
           {busy ? "Oluşturuluyor…" : "Projeyi Oluştur"}{" "}
           <span>{busy ? "◌" : "→"}</span>
         </button>

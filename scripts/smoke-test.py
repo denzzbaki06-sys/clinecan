@@ -3,6 +3,7 @@
 Run after Maven verify and trusted sandbox image preparation. Never prints credentials or raw logs.
 """
 import argparse
+import secrets
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,9 @@ java = str(Path(os.environ['JAVA_HOME']) / 'bin/java') if os.environ.get('JAVA_H
 if not jar.exists() or not java:
     raise SystemExit('Build the backend with Java 21 and Maven verify first.')
 env = dict(os.environ)
+env["CLINECAN_ACCESS_MODE"] = "private"
+env["CLINECAN_ACCESS_TOKEN"] = secrets.token_hex(32)
+auth = {"Authorization": "Bearer " + env["CLINECAN_ACCESS_TOKEN"]}
 if args.demo:
     env['CLINECAN_LLM_API_KEY'] = ''
 env['CLINECAN_SANDBOX_ENABLED'] = 'true'
@@ -41,7 +45,7 @@ try:
         if process.poll() is not None:
             raise RuntimeError('Backend did not start; verify Java 21 and configuration.')
         try:
-            with urllib.request.urlopen(base + '/capabilities', timeout=1) as response:
+            with urllib.request.urlopen(urllib.request.Request(base + '/capabilities', headers=auth), timeout=1) as response:
                 mode = json.load(response)['generationMode']
             break
         except (OSError, ValueError):
@@ -52,12 +56,12 @@ try:
     if mode != expected:
         raise RuntimeError('Unexpected generation mode; no request sent.')
     payload = json.dumps({'prompt': 'Create a minimal todo app with three sample tasks.'}).encode()
-    request = urllib.request.Request(base + '/executions', data=payload, headers={'Content-Type': 'application/json'})
+    request = urllib.request.Request(base + '/executions', data=payload, headers={**auth, 'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=10) as response:
         execution_id = json.load(response)['id']
     deadline = time.monotonic() + 300
     while time.monotonic() < deadline:
-        with urllib.request.urlopen(base + '/executions/' + execution_id, timeout=5) as response:
+        with urllib.request.urlopen(urllib.request.Request(base + '/executions/' + execution_id, headers=auth), timeout=5) as response:
             result = json.load(response)
         if result['status'] in ('COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT'):
             print(json.dumps({'mode': mode, 'state': result['status'], 'buildSuccess': bool(result.get('build') and result['build']['success']),

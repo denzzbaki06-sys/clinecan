@@ -97,7 +97,7 @@ export function AgentPanel({
               ? "Hata"
               : result
                 ? "Tamamlandı"
-                : "Hazır"}
+                : "Bekliyor"}
         </span>
       </header>
       {busy && (

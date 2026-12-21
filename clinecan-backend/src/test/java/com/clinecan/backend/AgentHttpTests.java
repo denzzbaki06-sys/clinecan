@@ -25,6 +25,24 @@ class AgentHttpTests {
         }
     }
 
+    @Test void readinessReportsDemoAndRestrictsOrigins() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var url = endpoint().resolve("readiness");
+            var response = client.send(HttpRequest.newBuilder(url)
+                .header("Origin", "https://clinecan.vercel.app").build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, response.statusCode());
+            assertEquals("https://clinecan.vercel.app",
+                response.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
+            assertTrue(response.body().contains("\"backend\":\"READY\""));
+            assertTrue(response.body().contains("\"generationMode\":\"DEMO\""));
+            assertTrue(response.body().contains("\"llmConfigured\":false"));
+            assertTrue(response.body().contains("\"sandbox\":"));
+            var denied = client.send(HttpRequest.newBuilder(url)
+                .header("Origin", "https://untrusted.example").build(), HttpResponse.BodyHandlers.discarding());
+            assertEquals(403, denied.statusCode());
+        }
+    }
+
     @Test void successfulRequestReturnsGeneratedFiles() throws Exception {
         var response = post("{\"prompt\":\"Create a personal expense tracking dashboard\"}");
         assertEquals(200, response.statusCode());

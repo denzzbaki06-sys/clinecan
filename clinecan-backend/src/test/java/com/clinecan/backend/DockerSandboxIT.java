@@ -59,6 +59,6 @@ class DockerSandboxIT {
         };
         var limits = new SandboxSettings(true,90,512,1,1,2,"clinecan-sandbox:phase3");
         var service=new com.clinecan.backend.service.ExecutionService(new com.clinecan.backend.service.AgentService(llm,new OutputValidator()),llm,new DockerSandboxService(limits,inspected),limits);
-        try { var result=ExecutionTests.await(service,service.create("task manager").id());assertEquals("COMPLETED",result.status(),String.valueOf(result.build()));assertEquals(1,result.repairAttempts());assertEquals(2,inspections.get());assertTrue(result.build().success()); } finally {service.close();}
+        try { var result=ExecutionTests.await(service,service.create("task manager").id(), 2 * limits.timeoutSeconds() + 60);assertEquals("COMPLETED",result.status(),String.valueOf(result.build()));assertEquals(1,result.repairAttempts());assertEquals(2,inspections.get());assertTrue(result.build().success()); } finally {service.close();}
     }
 }
