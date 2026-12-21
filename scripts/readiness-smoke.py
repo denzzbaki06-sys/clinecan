@@ -32,8 +32,11 @@ with sync_playwright() as playwright:
     page.context.set_offline(False)
     expect(submit).to_be_enabled(timeout=15000)
     expect(page.get_by_test_id("generation-mode")).to_have_text("Demo Mode")
+    expect(status).to_contain_text("Devre dışı")
     submit.click()
     expect(page.locator(".status-badge")).to_have_text("Tamamlandı", timeout=45000)
+    expect(page.locator(".agent-panel footer")).to_contain_text("Hosted Demo")
+    expect(page.locator(".preview-download")).to_have_count(0)
     assert len(posts) == 1
     print(status.inner_text(), "DEMO execution passed")
     browser.close()

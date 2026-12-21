@@ -14,9 +14,10 @@ export type Ready = {
 };
 
 export function httpError(status: number) {
+  if (status === 401) return "Bu sunucu özel erişim gerektiriyor.";
   if (status === 404) return "API adresi bulunamadı (404).";
   if (status === 503) return "Sunucu geçici olarak kullanılamıyor (503).";
-  if (status === 429) return "Can şu an meşgul. Biraz sonra tekrar dene.";
+  if (status === 429) return "Can şu an meşgul veya istek sınırına ulaşıldı. Bir dakika sonra tekrar dene.";
   return `Sunucu isteği reddetti (HTTP ${status}).`;
 }
 

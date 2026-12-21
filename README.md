@@ -8,7 +8,7 @@ Existing React/TypeScript/Vite coffee workspace and Java 21 / Spring Boot 4.1.1 
 
 `POST /api/agent/executions` creates a bounded asynchronous execution. `AgentService` still performs ANALYZE → PLAN → GENERATE → VALIDATE through the existing provider-independent `LlmClient`. `ExecutionService` then invokes `SandboxService`, prepares an artifact, and, only for LLM compilation failures, diagnoses and requests up to two structured `RepairPatch` responses before rebuilding.
 
-`OpenAiLlmClient` uses Responses Structured Outputs. Original prompt, specification and plan reach GENERATE. REPAIR receives specification, plan, current files and sanitized diagnostics; only replacement files from the existing manifest are accepted. Merged output passes full manifest, content and dependency validation again. DEMO remains deterministic and request-sensitive; it genuinely builds but never pretends to perform AI repairs.
+`OpenAiLlmClient` uses Responses Structured Outputs. Original prompt, specification and plan reach GENERATE. REPAIR receives specification, plan, current files and sanitized diagnostics; only replacement files from the existing manifest are accepted. Merged output passes full manifest, content and dependency validation again. Public DEMO only validates generated source. Authenticated private DEMO can build in Docker.
 
 The old `POST /api/agent/run` is deliberately preserved as the synchronous, **static-only** compatibility API. The frontend uses the new executions API. `/capabilities` distinguishes these paths.
 
@@ -63,7 +63,7 @@ Spring Boot reads exported environment variables; `.env.example` is documentatio
 
 | Variable | Default / bounds |
 | --- | --- |
-| `CLINECAN_LLM_API_KEY` | empty → DEMO; present → LLM, no silent fallback |
+| `CLINECAN_LLM_API_KEY` | ignored in public mode. In private mode empty → DEMO, present → LLM |
 | `CLINECAN_LLM_MODEL` | `gpt-4o-mini`, configurable Responses/Structured Outputs model |
 | `CLINECAN_LLM_ENDPOINT` | `https://api.openai.com/v1`; legacy full endpoint paths normalized |
 | `CLINECAN_LLM_TIMEOUT_SECONDS` | 45, maximum 60 per provider request |
@@ -76,7 +76,11 @@ Spring Boot reads exported environment variables; `.env.example` is documentatio
 | `CLINECAN_REPAIR_MAX_ATTEMPTS` | 2, range 0–2 |
 | `VITE_AGENT_API_URL` | `http://localhost:8080/api/agent/run` in development only. Set explicitly for production |
 
-Backend binds to 127.0.0.1. This is a trusted local-development application without authentication; do not expose it to other users or a public network.
+The default is public static demo on loopback. Railway explicitly selects public mode on its external interface. The browser is a public demo client. Never put an access token or provider key in Vercel.
+
+Private server-to-server use only: set `CLINECAN_ACCESS_MODE=private` and `CLINECAN_ACCESS_TOKEN` to a fresh random 32-byte hex secret. Send `Authorization: Bearer <token>` on all API requests including SSE. Use TLS or loopback. Missing or weak configuration stops private startup. Keep the private service isolated from public traffic and use a separate provider key. The browser does not store private credentials.
+
+Each backend instance accepts 20 POST requests shared across both generation endpoints and 300 non-POST requests per rolling minute, excluding preflight. Excess requests return 429 with Retry-After. The budget is shared, resets on restart and does not trust forwarded IP headers. For multi-instance deployments add gateway limits. Public demo execution IDs grant access to temporary results. Do not submit sensitive data.
 
 ## Run and verify
 
@@ -106,7 +110,7 @@ npm run dev -- --port 5174 --strictPort
 - Vercel root directory: `frontend`. Set the public build variable `VITE_AGENT_API_URL=https://<active-service-domain>/api/agent/run` and redeploy. Missing production configuration disables submission. Do not put credentials in this URL.
 - Railway root directory: `/clinecan-backend`, configuration file path `/clinecan-backend/railway.json`. Use Java 21. The service binds to the Railway port and listens externally only with the Railway start command. Keep local defaults on loopback.
 - Attach the public domain to the running service and check `GET /api/agent/readiness` from the allowed frontend origin. A Railway fallback 404 (“Application not found”) requires fixing the domain mapping or replacing the stale Vercel API URL. A successful deployment status alone does not verify routing.
-- The browser refreshes readiness every 30 seconds and on reconnection. LLM configuration does not verify provider connectivity. Docker status is independent. Without Docker, use an empty server-side API key and `CLINECAN_HOSTED_DEMO=true` for source validation only. Keep sandbox checks enabled. Do not expose paid generation or Docker publicly without authentication and rate limits. CORS is not authentication.
+- The browser refreshes readiness every 30 seconds and on reconnection. LLM configuration does not verify provider connectivity. Docker status is independent. For Railway set `CLINECAN_ACCESS_MODE=public`, `CLINECAN_SANDBOX_ENABLED=false`, remove provider keys and tokens, and leave the Docker socket unmounted. Public mode never constructs the Docker service or selects an AI provider. CORS is not authentication.
 - CI checks pull requests and main, including the production UI against a local demo server, then a separate real Docker build. It does not deploy to production. To reproduce the UI check, run the hosted demo on port 18080, build with `VITE_AGENT_API_URL=http://127.0.0.1:18080/api/agent/run`, serve the build on localhost:5173 and run `python3 scripts/readiness-smoke.py` with Playwright and Chrome installed.
 
 
@@ -126,7 +130,7 @@ This is a **development sandbox, not a perfect security boundary**. Docker share
 
 Abrupt machine/daemon failure can defer container/file cleanup until self-expiry or the next startup. Cleanup depends on Docker/filesystem availability. In-memory state/artifacts disappear on restart and expire after retention. Compiler diagnostics are untrusted, size-limited and sanitized before repair; this reduces prompt-injection exposure but cannot eliminate it. Repairs are always revalidated. A passed build is not proof of functional correctness or application security.
 
-Existing path traversal, duplicate/collision, install-hook, prompt and generated-content limits remain enforced. Source stays data until the isolated worker builds it. Safe metadata Preview executes nothing. No auth, persistence, GitHub push, deployment or payment features were added.
+Existing path traversal, duplicate/collision, install-hook, prompt and generated-content limits remain enforced. Source stays data until the isolated worker builds it. Safe metadata Preview executes nothing. Private access is for one trusted operator. There are no end-user accounts.
 
 For the interview demo: prebuild the toolchain; run the no-cost smoke; show live DEMO generation, build and artifact; demonstrate the real TypeScript failure/repair fixture tests separately; disclose that live OpenAI was not tested. If you later opt into one live smoke, choose an account-available model and keep the key only in the backend environment. A separate preview origin with restrictive iframe/CSP and independently hardened worker is the next focused step.
 

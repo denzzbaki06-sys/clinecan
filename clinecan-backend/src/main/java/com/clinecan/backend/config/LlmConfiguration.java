@@ -10,7 +10,7 @@ public class LlmConfiguration {
     @Bean
     public LlmClient llmClient(Environment env, PromptAnalyzer analyzer, ProjectPlanner planner, CodeGenerator generator) {
         String key = env.getProperty("clinecan.llm.api-key", "");
-        if (key.isBlank()) return new DemoLlmClient(analyzer, planner, generator);
+        if (ApiAccess.publicDemo(env) || key.isBlank()) return new DemoLlmClient(analyzer, planner, generator);
         long timeout;
         try { timeout = Long.parseLong(env.getProperty("clinecan.llm.timeout-seconds", "45")); }
         catch (NumberFormatException e) { timeout = 0; }

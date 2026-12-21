@@ -57,7 +57,7 @@ class PhaseTwoTests {
         assertEquals("DEMO", client.generationMode());
     }
     @Test void configuredCredentialSelectsLlmWithoutNetwork() {
-        var client = new LlmConfiguration().llmClient(new MockEnvironment().withProperty("clinecan.llm.api-key", "test-only"), new PromptAnalyzer(), new ProjectPlanner(), new CodeGenerator());
+        var client = new LlmConfiguration().llmClient(new MockEnvironment().withProperty("clinecan.access.mode", "private").withProperty("clinecan.llm.api-key", "test-only"), new PromptAnalyzer(), new ProjectPlanner(), new CodeGenerator());
         assertEquals("LLM", client.generationMode());
     }
     @Test void specificationParsing() {

@@ -5,7 +5,7 @@
     "buildCommand": "sh mvnw -B package -DskipTests"
   },
   "deploy": {
-    "startCommand": "java -Dserver.address=0.0.0.0 -jar target/backend-0.0.1-SNAPSHOT.jar",
+    "startCommand": "java -jar target/backend-0.0.1-SNAPSHOT.jar --server.address=0.0.0.0 --clinecan.access.mode=public",
     "healthcheckPath": "/api/agent/readiness",
     "healthcheckTimeout": 120
   }

@@ -132,7 +132,7 @@ export function PreviewPanel({ result, execution }: { result: AgentResponse | nu
   const hostedDemo =
     result?.generationMode === "DEMO" &&
     execution?.status === "COMPLETED" &&
-    execution?.build?.success === false;
+    execution.build === null && execution.events.some(e => e.message.startsWith("Hosted Demo:"));
 
   if (!result) return (
     <div className="preview-panel">
@@ -191,12 +191,10 @@ export function PreviewPanel({ result, execution }: { result: AgentResponse | nu
       <div className="preview-actions">
         {download && <a className="preview-download" href={download} download="clinecan-build.zip">Projeyi İndir (.zip)</a>}
         {execution?.build && (
-          <span className={execution.build.success || hostedDemo ? "preview-success" : "preview-failure"}>
+          <span className={execution.build.success ? "preview-success" : "preview-failure"}>
             {execution.build.success
               ? `✓ Docker build başarılı · ${execution.repairAttempts} onarım`
-              : hostedDemo
-                ? "✓ Hosted Demo tamamlandı · kaynak doğrulaması başarılı"
-                : "Derleme başarısız · executable preview yok"}
+              : "Derleme başarısız · executable preview yok"}
           </span>
         )}
       </div>

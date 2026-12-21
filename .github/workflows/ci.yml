@@ -44,7 +44,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/browser"
           source "$RUNNER_TEMP/browser/bin/activate"
           pip install playwright==1.55.0
-          PORT=18080 CLINECAN_HOSTED_DEMO=true java -jar clinecan-backend/target/backend-*.jar &
+          PORT=18080 CLINECAN_ACCESS_MODE=public java -jar clinecan-backend/target/backend-*.jar &
           backend=$!
           frontend/node_modules/.bin/vite preview frontend --host localhost --port 5173 --strictPort &
           frontend=$!
