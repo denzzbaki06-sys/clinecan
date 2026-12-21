@@ -1240,3 +1240,28 @@
 .preview-failure { color:#e2a08e; }
 .preview-note code { color:#d5b78e; font:9px monospace; }
 @media (max-width: 700px) { .preview-stage { height:520px; } .preview-controls { width:100%; } }
+
+.connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  color: #cdbbad;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.connection .online-dot { margin-right: 5px; }
+.connection button {
+  margin-left: auto;
+  border: 1px solid #614a3b;
+  border-radius: 16px;
+  background: transparent;
+  color: #ffbd87;
+  padding: 5px 12px;
+}
+.connection-error { color: #ffae99; }
+.app-shell[data-connected="false"] .online-dot {
+  background: #ad9486;
+  box-shadow: none;
+}
+.primary:disabled, .connection button:disabled { opacity: .55; cursor: not-allowed; }

@@ -1,3 +1,4 @@
+import { httpError, errorMessage } from "./readiness.ts";
 import { API_URL, parseAgentResponse } from "./agentApi.ts";
 import type { AgentResponse, AgentStep, GenerationMode, TerminalEvent } from "../types/agent.ts";
 export interface Progress { sequence: number; executionId: string; timestamp: string; stage: string; status: "RUNNING" | "COMPLETED" | "FAILED"; message: string }
@@ -54,7 +55,7 @@ export interface EventStream { addEventListener(type: string, listener: (event: 
 export async function runExecution(prompt: string, onProgress: (e: Progress) => void,
   options: { signal?: AbortSignal; timeoutMs?: number; open?: (url: string) => EventStream } = {}): Promise<ExecutionSnapshot> {
   const response = await fetch(BASE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt }), signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error(response.status === 429 ? "Can şu an meşgul. Biraz sonra tekrar dene." : "Yürütme başlatılamadı.");
+  if (!response.ok) throw new Error(httpError(response.status));
   const initial = parseExecution(await response.json());
   return new Promise((resolve, reject) => {
     let stream: EventStream | undefined; let ended = false; let last = 0; let polling = false;
@@ -82,8 +83,9 @@ export async function runExecution(prompt: string, onProgress: (e: Progress) => 
       if (ended || polling) return; polling = true;
       void fetch(`${BASE}/${initial.id}`, { signal: AbortSignal.timeout(10000) }).then(async r => {
         if (r.status === 404) { fail("Yürütmenin süresi doldu."); return; }
-        if (r.ok) finish(parseExecution(await r.json()));
-      }).catch(() => {}).finally(() => { polling = false; });
+        if (!r.ok) { fail(httpError(r.status)); return; }
+        finish(parseExecution(await r.json()));
+      }).catch(error => fail(errorMessage(error))).finally(() => { polling = false; });
     };
   });
 }

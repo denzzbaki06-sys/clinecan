@@ -6,11 +6,11 @@ import { suggestions } from "./types/suggestions";
 import { PromptComposer } from "./components/PromptComposer";
 import { AgentPanel } from "./components/AgentPanel";
 import { DeveloperPanel } from "./components/DeveloperPanel";
-import { getGenerationMode } from "./services/agentApi";
+import { useReadiness } from "./useReadiness";
+import { sandboxLabels, errorMessage } from "./services/readiness";
 import type {
   AgentResponse,
   TerminalEvent,
-  GenerationMode,
 } from "./types/agent";
 import { executionEvents, modeLabel } from "./services/execution";
 import { runExecution, liveSteps, terminalEvent, executionResult } from "./services/executionApi";
@@ -24,18 +24,10 @@ function App() {
   const [execution, setExecution] = useState<ExecutionSnapshot | null>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  const [mode, setMode] = useState<GenerationMode | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    getGenerationMode(controller.signal)
-      .then(setMode)
-      .catch(() => setMode(null));
-    return () => {
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, []);
+  const { ready, failure, check } = useReadiness();
+  const connection = ready ? "Bağlı" : failure ? "Çevrimdışı" : "Kontrol ediliyor…";
+  const mode = ready ? modeLabel(ready.generationMode, null) : "Mod bilinmiyor";
+  const sandbox = ready ? sandboxLabels[ready.sandbox] : "Durum bilinmiyor";
   const [page, setPage] = useState<Page>("Ana Sayfa");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,7 +72,7 @@ function App() {
     ]);
   }
   async function submit() {
-    if (busy) return;
+    if (busy || !ready) return;
     if (!prompt.trim()) {
       setError("Bir fikre ihtiyacımız var. Projeni birkaç kelimeyle anlat.");
       return;
@@ -103,13 +95,13 @@ function App() {
       if (!data) return;
       setResult(data);
       setHistory((prev) => [data, ...prev].slice(0, 10));
-      setMode(data.generationMode);
+
 
       if (data.status === "FAILED")
         setError(data.error?.message ?? "Proje oluşturulamadı.");
     } catch (e) {
-      const message =
-        e instanceof Error ? e.message : "Beklenmeyen bir hata oluştu.";
+      const message = errorMessage(e);
+      if (!active.current?.signal.aborted) check();
       setError(message);
       setEvents((prev) => [...prev, event(message, true)]);
     } finally {
@@ -118,7 +110,7 @@ function App() {
     }
   }
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-connected={!!ready}>
       <Sidebar
         page={page}
         onPage={setPage}
@@ -138,19 +130,28 @@ function App() {
               data-testid="generation-mode"
               role="status"
             >
-              {modeLabel(mode, result)}
+              {ready ? mode : connection}
             </span>
             <span className="top-avatar">C</span>
           </div>
         </header>
         <div className="workspace">
           <main className="center-workspace">
+            <div className="connection" role="status">
+              <span><i className="online-dot" /> Backend · {connection}</span>
+              <span>Docker · {sandbox}</span>
+              {failure && <span className="connection-error">{failure}</span>}
+              <button type="button" disabled={!ready && !failure} onClick={() => check()}>
+                {failure ? "Yeniden bağlan" : "Kontrol et"}
+              </button>
+            </div>
             {page === "Ana Sayfa" ? (
               <>
                 <Hero onSuggest={suggest} busy={busy} />
                 <PromptComposer
                   prompt={prompt}
                   onChange={setPrompt}
+                  connected={!!ready}
                   onSubmit={submit}
                   busy={busy}
                   error={error}
@@ -193,7 +194,7 @@ function App() {
                         </button>
                       ))
                     ) : (
-                      <button disabled={busy} onClick={reset}>
+                      <button disabled={busy || !ready} onClick={reset}>
                         İlk projeni oluştur →
                       </button>
                     )}
@@ -201,14 +202,13 @@ function App() {
                 ) : (
                   <>
                     <p><strong>Bağlantı Durumu</strong></p>
-                    <p>● Clinecan Backend · Bağlı</p>
+                    <p>Clinecan Backend · {connection}</p>
 
                     <p><strong>Çalışma Modu</strong></p>
-                    <p>{modeLabel(mode, result)}</p>
-                    <p>Güvenli ve deterministik proje üretimi aktif.</p>
+                    <p>{mode}</p>
 
                     <p><strong>Altyapı</strong></p>
-                    <p>Railway Cloud</p>
+                    <p>Docker sandbox · {sandbox}</p>
                   </>
                 )}
               </section>

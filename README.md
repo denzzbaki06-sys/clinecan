@@ -74,7 +74,7 @@ Spring Boot reads exported environment variables; `.env.example` is documentatio
 | `CLINECAN_SANDBOX_MAX_CPUS` | 1, range 0.25–2 |
 | `CLINECAN_SANDBOX_MAX_CONCURRENT` | 2, range 1–4; immediate 429, no unbounded queue |
 | `CLINECAN_REPAIR_MAX_ATTEMPTS` | 2, range 0–2 |
-| `VITE_AGENT_API_URL` | `http://localhost:8080/api/agent/run`; frontend derives execution endpoints |
+| `VITE_AGENT_API_URL` | `http://localhost:8080/api/agent/run` in development only. Set explicitly for production |
 
 Backend binds to 127.0.0.1. This is a trusted local-development application without authentication; do not expose it to other users or a public network.
 
@@ -101,9 +101,14 @@ npm run build
 npm run dev -- --port 5174 --strictPort
 ```
 
-The working verification preview uses backend 18080 with `--clinecan.allowed-origins=http://localhost:5175`, and frontend `VITE_AGENT_API_URL=http://localhost:18080/api/agent/run npm run dev -- --host localhost --port 5175 --strictPort`. Avoid overwriting a running JAR; stop it or run a temporary copy.
+### Deployment and connectivity
 
-Results: **108 normal backend tests + 4 opt-in real Docker integration tests**, and **21 frontend tests** passed. All prior tests remain. Maven verify, frontend lint and production build passed. Real Docker tests cover task generation/build/artifact, a real TypeScript compilation error, actual timeout/removal, and a real failed-build → stub-LLM patch → successful rebuild. Runtime inspection checked the isolation/resource flags. A stub repair is not a live AI repair.
+- Vercel root directory: `frontend`. Set the public build variable `VITE_AGENT_API_URL=https://<active-service-domain>/api/agent/run` and redeploy. Missing production configuration disables submission. Do not put credentials in this URL.
+- Railway root directory: `/clinecan-backend`, configuration file path `/clinecan-backend/railway.json`. Use Java 21. The service binds to the Railway port and listens externally only with the Railway start command. Keep local defaults on loopback.
+- Attach the public domain to the running service and check `GET /api/agent/readiness` from the allowed frontend origin. A Railway fallback 404 (“Application not found”) requires fixing the domain mapping or replacing the stale Vercel API URL. A successful deployment status alone does not verify routing.
+- The browser refreshes readiness every 30 seconds and on reconnection. LLM configuration does not verify provider connectivity. Docker status is independent. Without Docker, use an empty server-side API key and `CLINECAN_HOSTED_DEMO=true` for source validation only. Keep sandbox checks enabled. Do not expose paid generation or Docker publicly without authentication and rate limits. CORS is not authentication.
+- CI checks pull requests and main, including the production UI against a local demo server, then a separate real Docker build. It does not deploy to production. To reproduce the UI check, run the hosted demo on port 18080, build with `VITE_AGENT_API_URL=http://127.0.0.1:18080/api/agent/run`, serve the build on localhost:5173 and run `python3 scripts/readiness-smoke.py` with Playwright and Chrome installed.
+
 
 No OpenAI key was present and no real OpenAI request was made. For a later single smoke execution, define the key privately in your own shell, select Java 21, build the backend/image, and run from repository root:
 

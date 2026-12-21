@@ -1,6 +1,7 @@
 import type { AgentResponse, GenerationMode } from "../types/agent";
 export const API_URL =
-  import.meta.env?.VITE_AGENT_API_URL || "http://localhost:8080/api/agent/run";
+  import.meta.env?.VITE_AGENT_API_URL?.trim() ||
+  (import.meta.env?.PROD ? "" : "http://localhost:8080/api/agent/run");
 const statuses = ["IDLE", "PENDING", "RUNNING", "COMPLETED", "FAILED"];
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);

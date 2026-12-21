@@ -317,7 +317,7 @@ export function DeveloperPanel({
       <footer className="developer-footer">
         <span>
           <i className="online-dot" />{" "}
-          {result ? `${files.length} dosya` : "Başlamaya hazır"}
+          {result ? `${files.length} dosya` : "Dosya bekleniyor"}
         </span>
         <span>
           UTF-8 &nbsp;{" "}

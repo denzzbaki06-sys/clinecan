@@ -1,0 +1,58 @@
+name: ClineCan CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+          cache: maven
+          cache-dependency-path: clinecan-backend/pom.xml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Backend tests and packaging
+        working-directory: clinecan-backend
+        run: ./mvnw -B verify
+      - name: Frontend tests, lint and production build
+        working-directory: frontend
+        env:
+          VITE_AGENT_API_URL: http://127.0.0.1:18080/api/agent/run
+        run: |
+          npm ci
+          npm test
+          npm run lint -- --deny-warnings
+          npm run build
+      - name: Browser recovery and keyless project generation
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.55.0
+          PORT=18080 CLINECAN_HOSTED_DEMO=true java -jar clinecan-backend/target/backend-*.jar &
+          backend=$!
+          frontend/node_modules/.bin/vite preview frontend --host localhost --port 5173 --strictPort &
+          frontend=$!
+          trap 'kill "$backend" "$frontend" || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://localhost:5173/ >/dev/null
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/api/agent/readiness
+          python scripts/readiness-smoke.py
+      - name: Build trusted toolchain and verify isolated demo artifact
+        run: |
+          docker build -t clinecan-sandbox:phase3 sandbox
+          python3 scripts/smoke-test.py --demo
