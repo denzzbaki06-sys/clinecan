@@ -76,7 +76,7 @@ Spring Boot reads exported environment variables; `.env.example` is documentatio
 | `CLINECAN_REPAIR_MAX_ATTEMPTS` | 2, range 0–2 |
 | `VITE_AGENT_API_URL` | `http://localhost:8080/api/agent/run` in development only. Set explicitly for production |
 
-The default is public static demo on loopback. Railway explicitly selects public mode on its external interface. The browser is a public demo client. Never put an access token or provider key in Vercel.
+The default is public static demo on loopback. The Render image forces public demo mode on its external interface. The browser is a public demo client. Never put an access token or provider key in Vercel.
 
 Private server-to-server use only: set `CLINECAN_ACCESS_MODE=private` and `CLINECAN_ACCESS_TOKEN` to a fresh random 32-byte hex secret. Send `Authorization: Bearer <token>` on all API requests including SSE. Use TLS or loopback. Missing or weak configuration stops private startup. Keep the private service isolated from public traffic and use a separate provider key. The browser does not store private credentials.
 
@@ -105,12 +105,14 @@ npm run build
 npm run dev -- --port 5174 --strictPort
 ```
 
-### Deployment and connectivity
+### Render Free and Vercel
 
-- Vercel root directory: `frontend`. Set the public build variable `VITE_AGENT_API_URL=https://<active-service-domain>/api/agent/run` and redeploy. Missing production configuration disables submission. Do not put credentials in this URL.
-- Railway root directory: `/clinecan-backend`, configuration file path `/clinecan-backend/railway.json`. Use Java 21. The service binds to the Railway port and listens externally only with the Railway start command. Keep local defaults on loopback.
-- Attach the public domain to the running service and check `GET /api/agent/readiness` from the allowed frontend origin. A Railway fallback 404 (“Application not found”) requires fixing the domain mapping or replacing the stale Vercel API URL. A successful deployment status alone does not verify routing.
-- The browser refreshes readiness every 30 seconds and on reconnection. LLM configuration does not verify provider connectivity. Docker status is independent. For Railway set `CLINECAN_ACCESS_MODE=public`, `CLINECAN_SANDBOX_ENABLED=false`, remove provider keys and tokens, and leave the Docker socket unmounted. Public mode never constructs the Docker service or selects an AI provider. CORS is not authentication.
+1. In Render choose **New → Blueprint**, connect this repository and select `main` and `render.yaml`. Confirm a single free web service before applying. No persistent disk or database is needed. The repository root contains the blueprint. The Docker build context is `clinecan-backend`.
+2. Leave the Docker command and port at their defaults. The Java 21 image runs as UID 10001, listens on `0.0.0.0` and honors Render's PORT (default 10000). It forces public demo, an empty provider key and a disabled sandbox. Do not attach secret groups, API keys or a Docker socket. Public requests only generate and validate template source.
+3. After the service is live, open `https://<assigned-domain>/api/agent/readiness`. Expect backend READY, generationMode DEMO, llmConfigured false and sandbox DISABLED. No provider call or build is needed to answer this check.
+4. In Vercel use root `frontend` and set Production variable `VITE_AGENT_API_URL` to the actual HTTPS Render service origin. A full URL ending in `/api/agent/run` is also accepted. Replace the previous Railway value and redeploy. The allowed production origin remains `https://clinecan.vercel.app`.
+5. Open the production page and submit a non-sensitive example. Expect Demo Mode, Docker disabled and hosted validation completion without a runnable preview. The first probe may wake the service. Three probes of up to 25 seconds with 5 and 10 second backoffs allow up to 90 seconds per check. Only visible tabs poll every 30 seconds. A 404 or 429 stops the current retry cycle. POST requests are never automatically replayed. In-memory executions disappear on restart.
+
 - CI checks pull requests and main, including the production UI against a local demo server, then a separate real Docker build. It does not deploy to production. To reproduce the UI check, run the hosted demo on port 18080, build with `VITE_AGENT_API_URL=http://127.0.0.1:18080/api/agent/run`, serve the build on localhost:5173 and run `python3 scripts/readiness-smoke.py` with Playwright and Chrome installed.
 
 

@@ -24,8 +24,8 @@ function App() {
   const [execution, setExecution] = useState<ExecutionSnapshot | null>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
-  const { ready, failure, check } = useReadiness();
-  const connection = ready ? "Bağlı" : failure ? "Çevrimdışı" : "Kontrol ediliyor…";
+  const { ready, failure, warming, check } = useReadiness();
+  const connection = ready ? "Bağlı" : failure ? "Çevrimdışı" : warming ? "Sunucu bekleniyor…" : "Kontrol ediliyor…";
   const mode = ready ? modeLabel(ready.generationMode, null) : "Mod bilinmiyor";
   const sandbox = ready ? sandboxLabels[ready.sandbox] : "Durum bilinmiyor";
   const [page, setPage] = useState<Page>("Ana Sayfa");
@@ -140,6 +140,7 @@ function App() {
             <div className="connection" role="status">
               <span><i className="online-dot" /> Backend · {connection}</span>
               <span>Docker · {sandbox}</span>
+              {warming && <span>Ücretsiz sunucu uyanıyor olabilir. İlk bağlantı yaklaşık bir dakika sürebilir.</span>}
               {failure && <span className="connection-error">{failure}</span>}
               <button type="button" disabled={!ready && !failure} onClick={() => check()}>
                 {failure ? "Yeniden bağlan" : "Kontrol et"}
