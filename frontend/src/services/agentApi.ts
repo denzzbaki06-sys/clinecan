@@ -1,7 +1,21 @@
 import type { AgentResponse, GenerationMode } from "../types/agent";
-export const API_URL =
-  import.meta.env?.VITE_AGENT_API_URL?.trim() ||
-  (import.meta.env?.PROD ? "" : "http://localhost:8080/api/agent/run");
+export function agentUrl(value: string) {
+  try {
+    const url = new URL(value.trim());
+    // The retired production domain must never receive prompts from an old Vercel build setting.
+    if (url.hostname === "clinecan-production.up.railway.app") return "";
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if ((url.protocol !== "https:" && !(local && url.protocol === "http:")) ||
+        url.username || url.password || url.search || url.hash ||
+        !/^\/(api\/agent\/run\/?)?$/.test(url.pathname)) return "";
+    return url.origin + "/api/agent/run";
+  } catch {
+    return "";
+  }
+}
+
+export const API_URL = agentUrl(import.meta.env?.VITE_AGENT_API_URL?.trim() ||
+  (import.meta.env?.PROD ? "" : "http://localhost:8080"));
 const statuses = ["IDLE", "PENDING", "RUNNING", "COMPLETED", "FAILED"];
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);

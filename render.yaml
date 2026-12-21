@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: clinecan-demo
+    runtime: docker
+    plan: free
+    branch: main
+    dockerContext: ./clinecan-backend
+    dockerfilePath: ./clinecan-backend/Dockerfile
+    healthCheckPath: /api/agent/readiness
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: CLINECAN_ACCESS_MODE
+        value: public
+      - key: CLINECAN_SANDBOX_ENABLED
+        value: "false"

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkReadiness, errorMessage, sandboxLabels } from "../src/services/readiness.ts";
+import { agentUrl } from "../src/services/agentApi.ts";
+import { checkReadiness, errorMessage, sandboxLabels, waitForBackend } from "../src/services/readiness.ts";
 import { runExecution } from "../src/services/executionApi.ts";
 
 const demo = { backend: "READY", generationMode: "DEMO", llmConfigured: false, sandbox: "READY" };
@@ -42,4 +43,48 @@ test("timeout, cancellation and network errors are distinct", () => {
   assert.match(errorMessage(new DOMException("", "TimeoutError")), /zaman aşımına/);
   assert.match(errorMessage(new DOMException("", "AbortError")), /iptal/);
   assert.match(errorMessage(new TypeError("fetch failed")), /ulaşılamadı/);
+});
+
+test("Render accepts a service origin or run endpoint and rejects unsafe or retired URLs", () => {
+  const base = "https://example.onrender.com";
+  for (const suffix of ["", "/", "/api/agent/run", "/api/agent/run/"]) {
+    assert.equal(agentUrl(base + suffix), base + "/api/agent/run");
+  }
+  for (const url of ["http://example.onrender.com", base + "/other", base + "?key=test",
+      "https://user@example.onrender.com", "https://clinecan-production.up.railway.app/api/agent/run"]) {
+    assert.equal(agentUrl(url), "");
+  }
+});
+
+test("cold start retries transient responses without creating projects", async t => {
+  let calls = 0;
+  let waiting = false;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    assert.match(url, /readiness$/);
+    assert.equal(opts.method, undefined);
+    calls++;
+    if (calls === 1) return new Response("", {status: 503});
+    if (calls === 2) throw new DOMException("", "TimeoutError");
+    return Response.json(demo);
+  });
+  const ready = await waitForBackend(new AbortController().signal, () => { waiting = true; }, [1, 1]);
+  assert.equal(ready.generationMode, "DEMO");
+  assert.equal(waiting, true);
+  assert.equal(calls, 3);
+});
+
+test("404 and rate limits stop retries immediately", async t => {
+  for (const status of [404, 429]) {
+    const request = t.mock.method(globalThis, "fetch", async () => new Response("", {status}));
+    await assert.rejects(waitForBackend(new AbortController().signal, () => {}, [1]));
+    assert.equal(request.mock.callCount(), 1);
+    t.mock.restoreAll();
+  }
+});
+
+test("offline cancels the next probe", async t => {
+  const request = t.mock.method(globalThis, "fetch", async () => new Response("", {status: 502}));
+  const controller = new AbortController();
+  await assert.rejects(waitForBackend(controller.signal, () => controller.abort()), {name:"AbortError"});
+  assert.equal(request.mock.callCount(), 1);
 });

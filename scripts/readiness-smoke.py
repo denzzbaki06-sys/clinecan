@@ -11,13 +11,15 @@ with sync_playwright() as playwright:
     endpoint = "**/api/agent/readiness"
     posts = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
-    page.route(endpoint, lambda r: r.fulfill(status=503))
+    page.route(endpoint, lambda r: r.fulfill(status=404))
+    page.route(endpoint, lambda r: r.fulfill(status=503), times=1)
     page.goto("http://localhost:5173")
-    expect(status).to_contain_text("503")
+    expect(status).to_contain_text("Sunucu bekleniyor")
     expect(submit).to_be_disabled()
     prompt.fill("Create a personal expense tracking dashboard")
     prompt.press("Control+Enter")
     assert not posts
+    expect(status).to_contain_text("404", timeout=10000)
     page.unroute(endpoint)
     page.route(endpoint, lambda r: r.fulfill(json={
         "backend": "READY", "generationMode": "LLM", "llmConfigured": True, "sandbox": "DISABLED"
