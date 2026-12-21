@@ -15,7 +15,10 @@ class ExecutionTests {
     SandboxService.SandboxOutcome outcome(boolean success) { return new SandboxService.SandboxOutcome(new BuildResult(success, success ? 0 : 1, "src/App.tsx(1,1): error TS1005", "", 1, success ? null : "COMPILATION",false), success ? new byte[]{1,2} : null); }
     ExecutionService service(LlmClient llm, SandboxService sandbox) { return new ExecutionService(new AgentService(llm,new OutputValidator()),llm,sandbox,settings); }
     static ExecutionService.Snapshot await(ExecutionService service,String id) throws Exception {
-        long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
+        return await(service, id, 10);
+    }
+    static ExecutionService.Snapshot await(ExecutionService service, String id, int timeoutSeconds) throws Exception {
+        long deadline = System.nanoTime()+TimeUnit.SECONDS.toNanos(timeoutSeconds);
         while(System.nanoTime()<deadline) { var s=service.state(id); if(Set.of("COMPLETED","FAILED","CANCELLED","TIMED_OUT").contains(s.status())) return s; Thread.sleep(10); }
         throw new AssertionError("Execution did not terminate");
     }

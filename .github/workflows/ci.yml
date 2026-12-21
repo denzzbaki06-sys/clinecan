@@ -55,4 +55,5 @@ jobs:
       - name: Build trusted toolchain and verify isolated demo artifact
         run: |
           docker build -t clinecan-sandbox:phase3 sandbox
+          (cd clinecan-backend && ./mvnw -B -Dtest=DockerSandboxIT test)
           python3 scripts/smoke-test.py --demo
