@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: clinecan-backend
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    rootDir: clinecan-backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/agent/readiness
+    envVars:
+      - key: CLINECAN_ACCESS_MODE
+        value: "public"
+      - key: CLINECAN_SANDBOX_ENABLED
+        value: "false"
