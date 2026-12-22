@@ -18,10 +18,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @ActiveProfiles("saas")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "server.servlet.session.cookie.secure=false")
+        properties = {"server.servlet.session.cookie.secure=false", "saas.worker=false"})
 class SaasTest {
     @LocalServerPort int port;
     @Autowired Workspace service;
+    @Autowired GenerationQueue queue;
+    @Autowired GenerationProvider provider;
+    @Autowired AccountMail mail;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    org.springframework.mail.javamail.JavaMailSender sender;
+
+    String code() {
+        var capture = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        org.mockito.Mockito.verify(sender, org.mockito.Mockito.atLeastOnce()).send(capture.capture());
+        return capture.getValue().getText().lines().toList().getLast();
+    }
+
+    UUID verified() {
+        service.register(email, "Ada", password);
+        db.update("update account set verified=true where email=?", email);
+        return db.queryForObject("select id from account where email=?", UUID.class, email);
+    }
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
     private final String email = UUID.randomUUID() + "@example.org";
@@ -70,9 +87,21 @@ class SaasTest {
             a.call("PUT", "me", "{\"name\":\"Deniz\"}", 200);
             assertEquals("Deniz", a.get("me").get("name").asString());
             var body = json.writeValueAsString(Map.of("requestId", UUID.randomUUID(), "prompt", "task manager"));
-            String result = a.call("POST", "projects", body, 200);
+            a.call("GET", "admin/usage", "", 403);
+            a.call("POST", "projects", body, 403);
+            String verify = json.writeValueAsString(Map.of("token", code()));
+            a.call("POST", "verify", verify, 200);
+            a.call("POST", "verify", verify, 400);
+            String result = a.call("POST", "projects", body, 202);
             String id = json.readTree(result).get("id").asString();
-            assertEquals(id, json.readTree(a.call("POST", "projects", body, 200)).get("id").asString());
+            assertEquals(id, json.readTree(a.call("POST", "projects", body, 202)).get("id").asString());
+            assertEquals(7, a.get("me").get("balance").asInt());
+            new GenerationWorker(queue, provider).tick();
+            var done = a.get("jobs").get(0);
+            assertEquals("COMPLETED", done.get("state").asString());
+            assertEquals(2, done.get("inputTokens").asInt());
+            assertTrue(done.get("outputTokens").asInt() > 0);
+            id = done.get("projectId").asString();
             assertEquals(9, a.get("me").get("balance").asInt());
             assertTrue(a.get("projects/" + id).isArray());
             b.login("other" + email);
@@ -84,17 +113,21 @@ class SaasTest {
             db.update("update account set role='ADMIN' where email=?", email);
             a.token = a.get("csrf").get("token").asString();
             a.call("POST", "login", "email=" + email + "&password=" + password, 204);
+            assertTrue(a.get("admin/usage").isArray());
             assertTrue(a.get("admin/stats").get("users").asLong() >= 2);
         }
     }
 
     @Test void failedGenerationRollsBackDebit() {
-        service.register(email, "Ada", password);
-        assertThrows(IllegalArgumentException.class, () -> service.create(email, UUID.randomUUID(), ""));
+        verified();
+        var job = queue.enqueue(email, UUID.randomUUID(), "test");
+        new GenerationWorker(queue, prompt -> { throw new IllegalStateException(); }).tick();
+        queue.finish(job.id(), null);
+        assertEquals("FAILED", queue.list(email).getFirst().state());
         var view = service.dashboard(email);
         assertEquals(Workspace.GIFT, view.balance());
         assertTrue(view.projects().isEmpty());
-        assertEquals(1, view.history().size());
+        assertEquals(3, view.history().size());
         String hash = db.queryForObject("select password_hash from account where email=?", String.class, email);
         assertNotEquals(password, hash);
     }
@@ -113,13 +146,13 @@ class SaasTest {
     }
 
     @Test void concurrentDebitsCannotOverdrawOrRewriteHistory() throws Exception {
-        service.register(email, "Ada", password);
+        queue.limits(verified(), 100, 100);
         var successes = new AtomicInteger();
         try (var pool = Executors.newFixedThreadPool(8)) {
             List<Callable<Void>> jobs = new ArrayList<>();
             for (int i = 0; i < 18; i++) jobs.add(() -> {
                 try {
-                    service.create(email, UUID.randomUUID(), "task manager");
+                    queue.enqueue(email, UUID.randomUUID(), "task manager");
                     successes.incrementAndGet();
                 } catch (ResponseStatusException ex) {
                     assertEquals(409, ex.getStatusCode().value());
@@ -128,16 +161,128 @@ class SaasTest {
             });
             for (var future : pool.invokeAll(jobs)) future.get();
         }
-        assertEquals(10, successes.get());
+        assertEquals(3, successes.get());
+        assertEquals(1, service.dashboard(email).balance());
+        for (var job : queue.list(email)) queue.cancel(email, job.id());
         var view = service.dashboard(email);
-        assertEquals(0, view.balance());
-        assertEquals(10, view.projects().size());
-        assertEquals(11, view.history().size());
-        assertEquals(0, view.history().stream().mapToLong(CreditTransaction.Entry::amount).sum());
+        assertEquals(10, view.balance());
+        assertEquals(0, view.projects().size());
+        assertEquals(7, view.history().size());
+        assertEquals(10, view.history().stream().mapToLong(CreditTransaction.Entry::amount).sum());
         for (String statement : List.of("delete from credit_transaction where false",
                 "update credit_transaction set amount=1 where false")) {
             var error = assertThrows(org.springframework.dao.DataAccessException.class, () -> db.execute(statement));
             assertTrue(error.getMostSpecificCause().getMessage().contains("append only"));
+        }
+    }
+
+    @Test void cancelDuringProviderReleasesOnceWithoutWaitingForWallet() throws Exception {
+        verified();
+        var job = queue.enqueue(email, UUID.randomUUID(), "task manager");
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var worker = new GenerationWorker(queue, prompt -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            started.countDown();
+            try { assertTrue(release.await(5, TimeUnit.SECONDS)); }
+            catch (InterruptedException e) { throw new AssertionError(e); }
+            return provider.generate(prompt);
+        });
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var running = pool.submit(worker::tick);
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            queue.cancel(email, job.id());
+            queue.cancel(email, job.id());
+            release.countDown();
+            running.get();
+        }
+        var cancelled = queue.list(email).getFirst();
+        assertEquals("CANCELLED", cancelled.state());
+        assertEquals(0, cancelled.charged());
+        assertTrue(cancelled.costMicros() > 0);
+        assertEquals(10, service.dashboard(email).balance());
+        assertEquals(3, service.dashboard(email).history().size());
+    }
+
+    @Test void simultaneousRetriesReserveOnce() throws Exception {
+        verified();
+        UUID key = UUID.randomUUID();
+        try (var pool = Executors.newFixedThreadPool(6)) {
+            var results = pool.invokeAll(Collections.nCopies(12,
+                    (Callable<UUID>) () -> queue.enqueue(email, key, "same").id()));
+            UUID id = results.getFirst().get();
+            for (var result : results) assertEquals(id, result.get());
+            assertEquals(7, service.dashboard(email).balance());
+            assertEquals(2, service.dashboard(email).history().size());
+            queue.cancel(email, id);
+        }
+    }
+
+    @Test void expiredVerificationAndForeignCancelAreRejected() {
+        verified();
+        UUID job = queue.enqueue(email, UUID.randomUUID(), "prompt").id();
+        String other = "other" + email;
+        service.register(other, "Other", password);
+        assertEquals(404, assertThrows(ResponseStatusException.class, () -> queue.cancel(other, job)).getStatusCode().value());
+        queue.cancel(email, job);
+        mail.send(other, AccountMail.Purpose.VERIFY);
+        String token = code();
+        db.update("update mail_token set expires_at=now() where owner=(select id from account where email=?)", other);
+        assertThrows(ResponseStatusException.class, () -> mail.consume(token, null));
+        assertFalse(service.dashboard(other).verified());
+    }
+
+    @Test void cappedUsageAndIdempotency() {
+        UUID owner = verified();
+        UUID request = UUID.randomUUID();
+        queue.limits(owner, 3, 100);
+        var job = queue.enqueue(email, request, "task manager");
+        assertEquals(job.id(), queue.enqueue(email, request, job.prompt()).id());
+        assertEquals(422, assertThrows(ResponseStatusException.class,
+            () -> queue.enqueue(email, request, "different")).getStatusCode().value());
+        assertEquals(429, assertThrows(ResponseStatusException.class,
+            () -> queue.enqueue(email, UUID.randomUUID(), "daily")).getStatusCode().value());
+        queue.limits(owner, 100, 3);
+        assertEquals(429, assertThrows(ResponseStatusException.class,
+            () -> queue.enqueue(email, UUID.randomUUID(), "monthly")).getStatusCode().value());
+        assertEquals(job.id(), queue.claim().orElseThrow().id());
+        var usage = new GenerationProvider.Result(provider.generate(job.prompt()).response(), 100, 1000);
+        queue.finish(job.id(), usage);
+        queue.finish(job.id(), usage);
+        var done = queue.enqueue(email, request, job.prompt());
+        assertEquals(4200, done.costMicros());
+        assertEquals(2, done.charged());
+        assertEquals(8, service.dashboard(email).balance());
+        assertEquals(1, service.dashboard(email).projects().size());
+    }
+
+    @Test void expiredWorkerAndOverBudgetResultsCannotCharge() {
+        verified();
+        var job = queue.enqueue(email, UUID.randomUUID(), "task manager");
+        queue.claim();
+        db.update("update generation set started_at=now()-interval '6 minutes' where id=?", job.id());
+        queue.expire();
+        queue.finish(job.id(), provider.generate(job.prompt()));
+        var next = queue.enqueue(email, UUID.randomUUID(), "task manager");
+        queue.claim();
+        queue.finish(next.id(), new GenerationProvider.Result(provider.generate(next.prompt()).response(), 1, 3000));
+        assertEquals(10, service.dashboard(email).balance());
+        assertTrue(queue.list(email).stream().allMatch(j -> j.state().equals("FAILED")));
+    }
+
+    @Test void resetInvalidatesSessionsAndOneTimeCode() throws Exception {
+        try (var user = new Browser()) {
+            user.login(email);
+            mail.send(email, AccountMail.Purpose.RESET);
+            var token = code();
+            assertThrows(ResponseStatusException.class, () -> mail.consume(token, null));
+            String fresh = UUID.randomUUID().toString();
+            mail.consume(token, fresh);
+            assertThrows(ResponseStatusException.class, () -> mail.consume(token, fresh));
+            user.call("GET", "me", "", 401);
+            user.token = user.get("csrf").get("token").asString();
+            user.call("POST", "login", "email=" + email + "&password=" + password, 401);
+            user.call("POST", "login", "email=" + email + "&password=" + fresh, 204);
         }
     }
 }

@@ -25,18 +25,20 @@ class SecurityConfig {
             Account account = db.createQuery("from Account where email = :email", Account.class)
                     .setParameter("email", Workspace.normalize(input)).getResultList().stream().findFirst()
                     .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
-            return User.withUsername(account.email).password(account.passwordHash).roles(account.role).build();
+            return new SessionVersion.Principal(account);
         };
     }
 
     @Bean
-    SecurityFilterChain chain(HttpSecurity http) throws Exception {
+    SecurityFilterChain chain(HttpSecurity http, org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
         return http
+            .addFilterBefore(new SessionVersion(jdbc), UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(new LoginLimit(), UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers(GET, "/api/saas/csrf").permitAll()
                 .requestMatchers(POST, "/api/saas/register").anonymous()
+                .requestMatchers(POST, "/api/saas/forgot", "/api/saas/reset", "/api/saas/verify").permitAll()
                 .requestMatchers("/api/saas/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/saas/**").hasAnyRole("USER", "ADMIN")
                 .anyRequest().denyAll())

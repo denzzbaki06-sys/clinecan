@@ -14,6 +14,7 @@ class CreditTransaction {
     private long balanceAfter;
     private String kind;
     private UUID projectId;
+    private UUID generationId;
     private Instant createdAt;
 
     protected CreditTransaction() {}
@@ -28,9 +29,9 @@ class CreditTransaction {
         createdAt = Instant.now();
     }
 
-    record Entry(Instant createdAt, String kind, long amount, long balanceAfter, UUID projectId) {}
+    record Entry(Instant createdAt, String kind, long amount, long balanceAfter, UUID projectId, UUID generationId) {}
 
     Entry entry() {
-        return new Entry(createdAt, kind, amount, balanceAfter, projectId);
+        return new Entry(createdAt, kind, amount, balanceAfter, projectId, generationId);
     }
 }

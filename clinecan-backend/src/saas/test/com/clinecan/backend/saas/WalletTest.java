@@ -3,7 +3,6 @@ package com.clinecan.backend.saas;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
-import org.springframework.web.server.ResponseStatusException;
 
 class WalletTest {
     @Test void loginLimitExpiresAndSeparatesClients() {
@@ -15,12 +14,10 @@ class WalletTest {
         assertTrue(limiter.allow("a", now + 60_000_000_000L));
     }
 
-    @Test void rejectsInvalidAmountsAndOverdraft() {
-        var wallet = new CreditWallet(UUID.randomUUID(), 1);
-        assertThrows(IllegalArgumentException.class, () -> wallet.debit(-1));
-        assertThrows(IllegalArgumentException.class, () -> wallet.debit(0));
-        wallet.debit(1);
-        assertThrows(ResponseStatusException.class, () -> wallet.debit(1));
-        assertEquals(0, wallet.balance);
+    @Test void measuresFakeTokensAndRoundsOnce() {
+        assertThrows(IllegalArgumentException.class, () -> new CreditWallet(UUID.randomUUID(), -1));
+        assertEquals(3, FakeProvider.tokens("  demo\n Türkçe\t  test "));
+        assertEquals(1, new GenerationProvider.Result(null, 2, 999).credits());
+        assertEquals(2, new GenerationProvider.Result(null, 3, 999).credits());
     }
 }

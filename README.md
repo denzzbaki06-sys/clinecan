@@ -136,7 +136,7 @@ For the interview demo: prebuild the toolchain; run the no-cost smoke; show live
 
 Docker reference: [runtime controls](https://docs.docker.com/engine/containers/run/) and [resource limits](https://docs.docker.com/engine/containers/resource_constraints/).
 
-## Phase 1 · SaaS prototype
+## Phase 2 · SaaS generation and credits
 
 The default Maven build, Render Blueprint and Vercel settings remain the public demo.
 The SaaS build uses a separate database and same-origin browser sessions. It is a
@@ -178,18 +178,57 @@ accounts and projects. Use a fresh database for non-test use. CI also runs
   form fields email and password. Spring Security rotates the session ID on login.
   Sessions are server-local, expire after 30 idle minutes and end on POST logout.
 - New accounts are USER. ADMIN grants read-only GET /api/saas/admin/stats.
+  Admins also have access to usage reports and spending limits.
   A trusted database operator can assign ADMIN via the account role column.
   Role changes take effect on the next login. Invalidate active sessions when
   revoking privileges. No default administrator or public elevation route exists.
-- GET /api/saas/me returns profile, wallet and histories. PUT updates name only.
-  POST /api/saas/projects accepts a prompt and a client-generated requestId UUID.
-  Retry with the same UUID and prompt to avoid another charge. GET projects/{id}
-  returns the owner's generated files. The original agent routes are denied here.
-- Registration grants 10 non-monetary credits. A successful static demo project
-  costs one. A PostgreSQL row lock serializes each wallet. Project, debit and
-  append-only history commit together. Database triggers reject updates, deletes
-  and truncation. Use a separate non-owner runtime role without DDL privileges
-  and separate Flyway credentials in any shared deployment.
-- Before commercial release, add verified email and recovery, shared session
-  storage and distributed abuse controls. Login throttling uses the direct peer
-  address per process. Configure a trusted proxy boundary before deployment.
+- GET /api/saas/me returns profile, wallet, recent jobs and histories. PUT
+  updates the name. GET projects/{id} returns the owner's files. The public
+  agent routes are denied in the SaaS service.
+
+### Mail and recovery
+
+Use a local SMTP inbox such as Mailpit on 127.0.0.1:1025. For a production relay
+configure SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME,
+SPRING_MAIL_PASSWORD, SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH,
+SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE,
+SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED and SAAS_MAIL_FROM using
+runtime settings. Never commit credentials. The browser smoke test runs its
+own loopback SMTP sink and requires a free port 1025.
+
+All accounts including migrated users must verify their email before generating.
+Registration sends a code. Signed-in users can POST /api/saas/resend.
+POST verify consumes a token. POST forgot accepts email and returns 202 without
+revealing account existence. POST reset takes token and password, invalidating
+old sessions on their next request. Tokens are purpose-specific, hashed, single
+use and valid for 15 minutes. Retry mail after one minute if necessary.
+
+### Queue, accounting and simulations
+
+- POST /api/saas/projects takes prompt and requestId (UUID), returning a job
+  with HTTP 202. Retry with the same key and prompt. A changed prompt is
+  rejected. GET jobs lists the last 100 jobs. POST jobs/{id}/cancel releases
+  queued or running work. Cancellation prevents publication and billing. A
+  running provider call may still finish, with usage recorded for admins.
+- Each account starts with 10 non-monetary credits. Admission requires 3
+  available credits. The wallet lock protects admission, duplicate checks and
+  UTC daily/monthly limits (10/100 by default). Active holds count toward
+  the window in which the job was submitted. Admins can change caps via
+  PUT admin/limits/{owner} with daily and monthly integers. Zero blocks new
+  jobs. GET admin/usage reports cumulative usage and simulated cost per user.
+- PostgreSQL workers claim one job with SKIP LOCKED, commit, then call the
+  fake provider outside all transactions. The result transaction releases
+  the full hold and records a separate final debit and project on success.
+  Failure, cancellation, or usage above the reservation incurs no debit.
+  A worker reclaims a stale running job after five minutes by failing it and
+  releasing its hold. No automatic provider retry occurs. Existing Phase 1
+  projects are retained without inventing historical token costs.
+- The fake model counts non-whitespace sequences in the prompt and each
+  generated file path and content. Its reported input/output units cost 2/4
+  simulated micro-USD each. Round the total up to one credit per 4000
+  micro-USD (minimum 1). These are test prices and model-specific counts.
+  There is no paid provider or payment integration.
+- Use separate non-owner runtime and migration roles in shared deployments.
+  Before commercial release add shared session storage, trusted proxy-aware
+  abuse controls and a monitored email delivery queue. Login throttling
+  currently uses the direct peer address per process.
