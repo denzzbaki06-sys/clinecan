@@ -7,6 +7,7 @@ import java.util.UUID;
 class CreditWallet {
     @Id UUID owner;
     long balance;
+    long debt;
 
     protected CreditWallet() {}
 

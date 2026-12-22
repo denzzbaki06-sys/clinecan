@@ -44,3 +44,7 @@
 @media (max-width: 720px) {
   .workspace .columns { display: block; }
 }
+.workspace .store-tabs { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }
+.workspace button[aria-pressed=true] { background: var(--caramel); color: var(--bg-primary); }
+.workspace .packs { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); }
+.workspace .packs article { padding: 18px; background: var(--bg-secondary); border-radius: 16px; border: 1px solid var(--border); }

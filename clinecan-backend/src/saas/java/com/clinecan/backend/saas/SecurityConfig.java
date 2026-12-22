@@ -32,12 +32,14 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain chain(HttpSecurity http, org.springframework.jdbc.core.JdbcTemplate jdbc) throws Exception {
         return http
+            .csrf(csrf -> csrf.ignoringRequestMatchers("/api/saas/payments/webhook", "/api/saas/payments/callback"))
             .addFilterBefore(new SessionVersion(jdbc), UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(new LoginLimit(), UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers(GET, "/api/saas/csrf").permitAll()
                 .requestMatchers(POST, "/api/saas/register").anonymous()
+                .requestMatchers(POST, "/api/saas/payments/webhook", "/api/saas/payments/callback").permitAll()
                 .requestMatchers(POST, "/api/saas/forgot", "/api/saas/reset", "/api/saas/verify").permitAll()
                 .requestMatchers("/api/saas/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/saas/**").hasAnyRole("USER", "ADMIN")

@@ -4,6 +4,7 @@ import { api } from "./api";
 type Usage = {
   id: string; email: string; jobs: number; inputs: number; outputs: number;
   credits: number; held: number; micros: number; daily_limit: number; monthly_limit: number;
+  provider_total: number; failed_cost: number; cancelled_cost: number; unreported: number;
 };
 
 export default function UsageReport() {
@@ -37,6 +38,7 @@ export default function UsageReport() {
       <h3>{row.email}</h3>
       <p>{row.jobs} istek · {row.inputs} giriş ve {row.outputs} çıkış tokenı</p>
       <p>{row.credits} kredi harcandı · {row.held} beklemede · {(row.micros / 1e6).toFixed(6)} USD</p>
+      <p>Sağlayıcı (test) · {(row.provider_total / 1e6).toFixed(6)} USD · İptal {(row.cancelled_cost / 1e6).toFixed(6)} USD · Hata {(row.failed_cost / 1e6).toFixed(6)} USD · Bedeli bilinmeyen {row.unreported}</p>
       <details><summary>Kredi limitleri (UTC)</summary>
         <form onSubmit={event => {
           event.preventDefault();

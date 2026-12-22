@@ -27,6 +27,8 @@ class GenerationWorker {
             GenerationProvider.Result result;
             try {
                 result = provider.generate(job.prompt());
+            } catch (GenerationProvider.BilledFailure failure) {
+                result = failure.usage;
             } catch (RuntimeException failure) {
                 queue.finish(job.id(), null);
                 return;

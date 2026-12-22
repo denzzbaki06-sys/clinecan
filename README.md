@@ -2,7 +2,7 @@
 
 Sen söyle, Can kodlasın. ☕️
 
-Existing React/TypeScript/Vite coffee workspace and Java 21 / Spring Boot 4.1.1 backend, now with disposable Docker builds, bounded repair, and live SSE progress. OpenAI Java SDK remains 4.69.3. No database, accounts, deployment, payments, or multi-agent framework.
+Existing React/TypeScript/Vite coffee workspace and Java 21 / Spring Boot 4.1.1 backend, now with disposable Docker builds, bounded repair, and live SSE progress. OpenAI Java SDK remains 4.69.3. The public demo runs without a database. The separate SaaS profile adds accounts and a test credit store.
 
 ## Architecture
 
@@ -136,11 +136,11 @@ For the interview demo: prebuild the toolchain; run the no-cost smoke; show live
 
 Docker reference: [runtime controls](https://docs.docker.com/engine/containers/run/) and [resource limits](https://docs.docker.com/engine/containers/resource_constraints/).
 
-## Phase 2 · SaaS generation and credits
+## SaaS generation and credits
 
 The default Maven build, Render Blueprint and Vercel settings remain the public demo.
 The SaaS build uses a separate database and same-origin browser sessions. It is a
-prototype for local testing. No payments, paid AI calls or code execution are enabled.
+prototype for local testing. No real payments, paid AI calls or code execution are enabled.
 
 ### Local setup
 
@@ -227,8 +227,66 @@ use and valid for 15 minutes. Retry mail after one minute if necessary.
   generated file path and content. Its reported input/output units cost 2/4
   simulated micro-USD each. Round the total up to one credit per 4000
   micro-USD (minimum 1). These are test prices and model-specific counts.
-  There is no paid provider or payment integration.
+  Paid inference is disabled.
 - Use separate non-owner runtime and migration roles in shared deployments.
   Before commercial release add shared session storage, trusted proxy-aware
   abuse controls and a monitored email delivery queue. Login throttling
   currently uses the direct peer address per process.
+
+## Phase 3 · Payment and credit store
+
+The store is available only in the separate SaaS dashboard. Deployment of the
+public Vercel and Render demo does not require payment settings. Use a dedicated
+test database per provider. Never reuse simulation wallets for live sales.
+
+### Test modes
+
+- The default `mock` mode uses local test orders. Verify an email, open
+  **Kredi mağazası**, select a pack, then approve a simulated payment. There
+  is no card form. The browser test covers this path.
+- To test hosted checkout, set `SAAS_PAYMENTS_MODE=iyzico-sandbox`,
+  `SAAS_PAYMENTS_API_KEY`, `SAAS_PAYMENTS_SECRET` and
+  `SAAS_PAYMENTS_CALLBACK=https://<test-host>/api/saas/payments/callback`
+  on the backend only. Use sandbox credentials and a public HTTPS test origin
+  that proxies /api/saas and serves the dashboard at /. The iyzipay SDK is
+  pinned to https://sandbox-api.iyzipay.com and sends synthetic buyer data.
+  Enter only test cards on the iyzico-hosted form. No live mode exists.
+- Enable [V3 webhook signatures](https://docs.iyzico.com/en/advanced/webhook)
+  in the merchant sandbox and register
+  `https://<test-host>/api/saas/payments/webhook`. The two inbound POST routes
+  are the only CSRF exceptions. The callback token only initiates server-side
+  retrieval. A successful HPP notice must also have a valid signature, matching
+  payment ID and matching order. The signed retrieval must confirm SUCCESS,
+  approved fraud status, token, conversation, basket, TRY and both amounts.
+  From payment history, retry verification if delivery was interrupted.
+- Tests exercise SDK calls with mocked transport and signed fixtures. For
+  external acceptance, complete a sandbox checkout, replay its notification,
+  check the single purchase entry and perform a full sandbox refund. Do not
+  log checkout tokens, raw provider responses, credentials or card data.
+
+### Accounting
+
+- The backend catalog table `credit_pack` controls active SKUs, integer credits
+  and integer kuruş. Test prices are 20 credits for 19.90 TRY, 60 for 49.90
+  and 150 for 99.90. Update via a migration. Existing orders keep their snapshot.
+  The authenticated client sends only sku and a stable requestId UUID.
+- PaymentOrder and PaymentEvent are PostgreSQL tables `payment_order` and
+  `payment_event`. A locked order transition, wallet posting and append-only
+  event commit together. Uniqueness protects retry keys, provider payment IDs,
+  purchases and reversals. SDK calls occur outside wallet transactions.
+- Admin **Satışlar** shows all-time test totals by provider in TRY, before
+  fees. Net excludes completed refunds and chargebacks. A pending refund
+  counts as paid until confirmed. Only full reversals are supported. If the
+  SDK result is ambiguous, verify in the merchant panel before recording a
+  confirmed refund with its reference. Never automatically retry a payout.
+  Chargebacks are manually recorded by an admin from a confirmed dispute
+  reference, not inferred from a checkout failure. If credits were already
+  used, debt offsets subsequent inflows before they become spendable.
+- Provider-reported micro-USD is tracked separately from credit pricing.
+  Failed and cancelled jobs count even when all customer credits are returned.
+  A missing bill is reported as unknown. The fake provider simulates bills.
+  Dispatch caps per account are 10/day and 100/month, including cancellations.
+  Reported spend of 120000 daily or 1200000 monthly micro-USD also stops
+  new starts. A separate global guard allows at most 1000/day and 10000/month.
+  Windows use UTC. These admission checks cannot constrain the final cost
+  of a request already in flight. No paid model is connected.
