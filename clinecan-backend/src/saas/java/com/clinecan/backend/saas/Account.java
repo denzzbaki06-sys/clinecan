@@ -10,6 +10,8 @@ class Account {
     String displayName;
     String passwordHash;
     String role;
+    boolean verified;
+    long sessionVersion;
 
     protected Account() {}
 

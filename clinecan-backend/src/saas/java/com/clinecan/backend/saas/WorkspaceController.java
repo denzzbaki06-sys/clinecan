@@ -17,7 +17,12 @@ class WorkspaceController {
     private final Workspace service;
     private final EntityManager db;
 
-    WorkspaceController(Workspace service, EntityManager db) {
+    private final GenerationQueue queue;
+    private final AccountMail mail;
+
+    WorkspaceController(Workspace service, EntityManager db, GenerationQueue queue, AccountMail mail) {
+        this.queue = queue;
+        this.mail = mail;
         this.service = service;
         this.db = db;
     }
@@ -37,6 +42,7 @@ class WorkspaceController {
     @ResponseStatus(HttpStatus.CREATED)
     void register(@Valid @RequestBody Registration input) {
         service.register(input.email(), input.name(), input.password());
+        mail.send(input.email(), AccountMail.Purpose.VERIFY);
     }
 
     @GetMapping("/me")
@@ -50,8 +56,9 @@ class WorkspaceController {
     }
 
     @PostMapping("/projects")
-    Project.Summary generate(Principal user, @Valid @RequestBody Generation input) {
-        return service.create(user.getName(), input.requestId(), input.prompt());
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    GenerationQueue.Job generate(Principal user, @Valid @RequestBody Generation input) {
+        return queue.enqueue(user.getName(), input.requestId(), input.prompt());
     }
 
     @GetMapping(value="/projects/{id}", produces="application/json")
@@ -62,5 +69,52 @@ class WorkspaceController {
     @GetMapping("/admin/stats")
     Map<String,Long> stats() {
         return Map.of("users", db.createQuery("select count(a) from Account a", Long.class).getSingleResult());
+    }
+
+    @GetMapping("/jobs")
+    List<GenerationQueue.Job> jobs(Principal user) {
+        return queue.list(user.getName());
+    }
+
+    @PostMapping("/jobs/{id}/cancel")
+    void cancel(Principal user, @PathVariable UUID id) {
+        queue.cancel(user.getName(), id);
+    }
+
+    record Limits(@NotNull @PositiveOrZero Long daily, @NotNull @PositiveOrZero Long monthly) {}
+
+    @GetMapping("/admin/usage")
+    List<Map<String,Object>> report() {
+        return queue.report();
+    }
+
+    @PutMapping("/admin/limits/{owner}")
+    void limits(@PathVariable UUID owner, @Valid @RequestBody Limits limits) {
+        queue.limits(owner, limits.daily(), limits.monthly());
+    }
+
+    record Address(@Email @NotBlank @Size(max=254) String email) {}
+    record Code(@NotBlank @Size(max=100) String token) {}
+    record Reset(@NotBlank @Size(max=100) String token, @NotBlank @Size(min=12,max=128) String password) {}
+
+    @PostMapping("/resend")
+    void resend(Principal user) {
+        mail.send(user.getName(), AccountMail.Purpose.VERIFY);
+    }
+
+    @PostMapping("/verify")
+    void verify(@Valid @RequestBody Code code) {
+        mail.consume(code.token(), null);
+    }
+
+    @PostMapping("/forgot")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void forgot(@Valid @RequestBody Address address) {
+        mail.requestReset(address.email());
+    }
+
+    @PostMapping("/reset")
+    void reset(@Valid @RequestBody Reset input) {
+        mail.consume(input.token(), input.password());
     }
 }

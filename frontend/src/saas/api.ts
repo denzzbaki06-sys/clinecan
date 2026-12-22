@@ -4,20 +4,22 @@ export type Account = {
   email: string;
   role: "USER" | "ADMIN";
   balance: number;
-  cost: number;
+  reserve: number;
+  verified: boolean;
+  jobs: Job[];
   projects: Project[];
-  history: { createdAt: string; amount: number; balanceAfter: number; kind: string; projectId?: string }[];
+  history: { createdAt: string; amount: number; balanceAfter: number; kind: string; projectId?: string; generationId?: string }[];
 };
 
 export class ApiError extends Error {
   status: number;
   constructor(status: number) {
     const messages: Record<number, string> = {
-      400: "Form alanlarını kontrol et.",
+      400: "Bilgileri ve kodun geçerlilik süresini kontrol et.",
       401: "Giriş bilgilerini kontrol et veya tekrar oturum aç.",
       403: "İstek reddedildi. Sayfayı yenileyip tekrar dene.",
       409: "E-posta zaten kayıtlı veya kredi bakiyesi yetersiz.",
-      429: "İstek sınırına ulaştın. Bir dakika sonra tekrar dene.",
+      429: "İstek veya harcama sınırına ulaştın.",
     };
     super(messages[status] ?? "İstek tamamlanamadı. Tekrar dene.");
     this.status = status;
@@ -39,3 +41,13 @@ export async function api<T = void>(path: string, body?: object, method = body ?
   const text = await response.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
+
+export type Job = {
+  id: string;
+  prompt: string;
+  state: "QUEUED" | "RUNNING" | "COMPLETED" | "CANCELLED" | "FAILED";
+  inputTokens: number;
+  outputTokens: number;
+  charged: number;
+  reserved: number;
+};

@@ -2,6 +2,16 @@ import { useEffect, useState } from "react";
 import { api, ApiError, type Account, type Project } from "./api";
 import type { GeneratedFile } from "../types/agent";
 import "./dashboard.css";
+import UsageReport from "./Usage";
+import Recovery from "./Recovery";
+
+const states = {
+  QUEUED: "Sırada", RUNNING: "Üretiliyor", COMPLETED: "Tamamlandı",
+  FAILED: "Başarısız · Kredi iade edildi", CANCELLED: "İptal edildi · Kredi iade edildi",
+};
+const labels: Record<string, string> = {
+  HOLD: "Rezervasyon", RELEASE: "Rezervasyon kaldırıldı", WELCOME: "Hoş geldin",
+};
 
 function date(value: string) {
   return new Date(value).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" });
@@ -27,7 +37,23 @@ export default function Dashboard() {
     return () => { active = false; };
   }, []);
 
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (busy || !account?.jobs.some(j => j.state === "RUNNING" || j.state === "QUEUED")) return;
+    let active = true;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await api<Account>("me");
+        if (active) setAccount(next);
+      } catch (e) {
+        if (active && e instanceof ApiError && e.status === 401) clear();
+      }
+    }, 2000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [account, busy]);
+
   function clear() {
+    setSent(false);
     setAccount(null);
     setFiles([]);
     setPrompt("");
@@ -68,11 +94,11 @@ export default function Dashboard() {
   async function generate() {
     const key = requestId || crypto.randomUUID();
     setRequestId(key);
-    const project = await api<Project>("projects", { requestId: key, prompt });
+    await api("projects", { requestId: key, prompt });
     setAccount(await api<Account>("me"));
     setPrompt("");
     setRequestId("");
-    await open(project);
+
   }
 
   return <main className="workspace">
@@ -102,22 +128,53 @@ export default function Dashboard() {
       <button disabled={busy} onClick={() => { setRegister(!register); setError(""); }}>
         {register ? "Zaten hesabım var" : "Yeni hesap oluştur"}
       </button>
+      {!register && <Recovery />}
     </section> : <>
       <small>ÇALIŞMA ALANI · {account.role}</small>
       <h1>Merhaba, {account.name}</h1>
+      {account.role === "ADMIN" && <UsageReport />}
+      {!account.verified && <section>
+        <h2>E-posta doğrulama</h2>
+        <p>{account.email} adresine gelen kodu gir. Kod 15 dakika geçerli.</p>
+        <form onSubmit={e => {
+          e.preventDefault();
+          const token = String(new FormData(e.currentTarget).get("token")).trim();
+          void run(async () => {
+            await api("verify", { token });
+            setAccount(await api<Account>("me"));
+          });
+        }}>
+          <label>Doğrulama kodu<input name="token" required autoComplete="one-time-code" /></label>
+          <button disabled={busy}>Doğrula</button>
+        </form>
+        <button disabled={busy} onClick={() => run(async () => {
+          await api("resend", {}); setSent(true);
+        })}>Kodu tekrar gönder</button>
+        {sent && <p>Posta kutunu kontrol et. Dakikada bir kod isteyebilirsin.</p>}
+      </section>}
       <div className="columns">
         <div>
           <section>
             <h2>Yeni proje</h2>
-            <p>Demo şablonlarıyla oluşturulur. Başarılı proje başına {account.cost} kredi.</p>
+            <p>Simülasyon · {account.reserve} kredi ayrılır. Başarıda yalnızca kullanılan tokenlar için 1–{account.reserve} kredi kesilir.</p>
             <textarea aria-label="Proje fikri" placeholder="Örneğin bir görev takip uygulaması"
               disabled={busy} maxLength={10000} value={prompt} onChange={e => {
                 setPrompt(e.target.value);
                 setRequestId("");
               }} />
-            <button className="accent" disabled={busy || !prompt.trim() || account.balance < account.cost}
+            <button className="accent" disabled={busy || !account.verified || !prompt.trim() || account.balance < account.reserve}
               onClick={() => run(generate)}>Proje oluştur</button>
-            {!account.balance && <p>Deneme kredilerin tükendi.</p>}
+            {account.balance < account.reserve && <p>Rezervasyon için yeterli kredi yok.</p>}
+            {account.jobs.slice(0, 10).map(job => <article key={job.id}>
+              <b>{states[job.state]}</b>
+              <p>{job.prompt}</p>
+              {job.state === "QUEUED" || job.state === "RUNNING" ?
+                <button disabled={busy} onClick={() => run(async () => {
+                  await api("jobs/" + job.id + "/cancel", {});
+                  setAccount(await api<Account>("me"));
+                })}>İptal et · {job.reserved} kredi</button>
+                : <p>{job.inputTokens} giriş · {job.outputTokens} çıkış tokenı · {job.charged} kredi</p>}
+            </article>)}
           </section>
           <section>
             <h2>Projelerim ({account.projects.length})</h2>
@@ -139,8 +196,8 @@ export default function Dashboard() {
             <small>BAKİYE</small>
             <h2>{account.balance} kredi</h2>
             <h3>Kredi hareketleri</h3>
-            {account.history.map(entry => <article key={entry.projectId ?? "welcome"}>
-              <b>{entry.amount > 0 ? "+" : ""}{entry.amount}</b> · {entry.kind === "WELCOME" ? "Hoş geldin" :
+            {account.history.map(entry => <article key={entry.kind + (entry.generationId ?? entry.projectId ?? "")}>
+              <b>{entry.amount > 0 ? "+" : ""}{entry.amount}</b> · {labels[entry.kind] ??
                 account.projects.find(p => p.id === entry.projectId)?.name ?? "Proje"}
               <p>{date(entry.createdAt)} · Kalan {entry.balanceAfter}</p>
             </article>)}
