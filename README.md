@@ -135,3 +135,61 @@ Existing path traversal, duplicate/collision, install-hook, prompt and generated
 For the interview demo: prebuild the toolchain; run the no-cost smoke; show live DEMO generation, build and artifact; demonstrate the real TypeScript failure/repair fixture tests separately; disclose that live OpenAI was not tested. If you later opt into one live smoke, choose an account-available model and keep the key only in the backend environment. A separate preview origin with restrictive iframe/CSP and independently hardened worker is the next focused step.
 
 Docker reference: [runtime controls](https://docs.docker.com/engine/containers/run/) and [resource limits](https://docs.docker.com/engine/containers/resource_constraints/).
+
+## Phase 1 · SaaS prototype
+
+The default Maven build, Render Blueprint and Vercel settings remain the public demo.
+The SaaS build uses a separate database and same-origin browser sessions. It is a
+prototype for local testing. No payments, paid AI calls or code execution are enabled.
+
+### Local setup
+
+Use Java 21, Node 24 and a **disposable** PostgreSQL 17 database. For example,
+from the repository root in Bash, run the following in one terminal.
+
+```sh
+export SPRING_DATASOURCE_PASSWORD="$(openssl rand -hex 24)"
+export SPRING_DATASOURCE_USERNAME=postgres
+export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:55432/phase1
+docker run -d --name clinecan-phase1 -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_DB=phase1 -e POSTGRES_PASSWORD="$SPRING_DATASOURCE_PASSWORD" postgres:17-alpine
+cd clinecan-backend
+./mvnw verify
+./mvnw -Psaas verify
+SPRING_PROFILES_ACTIVE=saas SERVER_SERVLET_SESSION_COOKIE_SECURE=false \
+  java -jar target/saas/clinecan-saas.jar
+```
+
+In a second terminal run `cd frontend && npm ci && VITE_SAAS=true npm run dev`.
+Open http://localhost:5173. Vite proxies /api/saas to the loopback backend on 8080.
+A deployed build needs HTTPS and the same reverse proxy on its own origin.
+Keep the Secure cookie default outside local HTTP tests. Never store database
+credentials in Vite variables, committed configuration or browser storage.
+
+The first verify runs public/private demo tests. The second runs the isolated
+SaaS suite with Flyway migrations and real concurrent transactions. Tests insert
+accounts and projects. Use a fresh database for non-test use. CI also runs
+`scripts/saas-smoke.py` against a production dashboard build on port 5174.
+
+### Account and credit rules
+
+- GET /api/saas/csrf supplies a token for the X-CSRF-TOKEN header on writes.
+  Register with JSON email, name and password (12–128 characters). Login uses
+  form fields email and password. Spring Security rotates the session ID on login.
+  Sessions are server-local, expire after 30 idle minutes and end on POST logout.
+- New accounts are USER. ADMIN grants read-only GET /api/saas/admin/stats.
+  A trusted database operator can assign ADMIN via the account role column.
+  Role changes take effect on the next login. Invalidate active sessions when
+  revoking privileges. No default administrator or public elevation route exists.
+- GET /api/saas/me returns profile, wallet and histories. PUT updates name only.
+  POST /api/saas/projects accepts a prompt and a client-generated requestId UUID.
+  Retry with the same UUID and prompt to avoid another charge. GET projects/{id}
+  returns the owner's generated files. The original agent routes are denied here.
+- Registration grants 10 non-monetary credits. A successful static demo project
+  costs one. A PostgreSQL row lock serializes each wallet. Project, debit and
+  append-only history commit together. Database triggers reject updates, deletes
+  and truncation. Use a separate non-owner runtime role without DDL privileges
+  and separate Flyway credentials in any shared deployment.
+- Before commercial release, add verified email and recovery, shared session
+  storage and distributed abuse controls. Login throttling uses the direct peer
+  address per process. Configure a trusted proxy boundary before deployment.
