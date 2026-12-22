@@ -65,4 +65,68 @@
         </plugins>
     </build>
 
+    <profiles>
+        <profile>
+            <id>saas</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-security</artifactId>
+                </dependency>
+                <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-data-jpa</artifactId>
+                </dependency>
+                <dependency>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-starter-flyway</artifactId>
+                </dependency>
+                <dependency>
+                    <groupId>org.flywaydb</groupId>
+                    <artifactId>flyway-database-postgresql</artifactId>
+                </dependency>
+                <dependency>
+                    <groupId>org.postgresql</groupId>
+                    <artifactId>postgresql</artifactId>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <includes><include>**/saas/**/*Test.java</include></includes>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <version>3.6.1</version>
+                        <executions>
+                            <execution>
+                                <id>saas</id>
+                                <phase>generate-sources</phase>
+                                <goals><goal>add-source</goal><goal>add-resource</goal></goals>
+                                <configuration>
+                                    <sources><source>src/saas/java</source></sources>
+                                    <resources><resource><directory>src/saas/resources</directory></resource></resources>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>saas-tests</id>
+                                <phase>generate-test-sources</phase>
+                                <goals><goal>add-test-source</goal></goals>
+                                <configuration><sources><source>src/saas/test</source></sources></configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+
+                <!-- Keep demo and SaaS outputs separate even without clean. -->
+                <directory>target/saas</directory>
+                <finalName>clinecan-saas</finalName>
+            </build>
+        </profile>
+    </profiles>
 </project>
