@@ -9,10 +9,25 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.regex.Pattern;
 
 interface GenerationProvider {
-    record Result(AgentResponse response, int input, int output) {
+    record Result(AgentResponse response, int input, int output, long providerMicros) {
+        Result(AgentResponse response, int input, int output) {
+            this(response, input, output, input * 2L + output * 4L);
+        }
+
+        public Result {
+            if (input < 0 || output < 0 || providerMicros < 0) throw new IllegalArgumentException();
+        }
         long micros() { return input * 2L + output * 4L; }
         int credits() { return Math.toIntExact(Math.max(1, Math.ceilDiv(micros(), 4000L))); }
     }
+    // Some providers return metered usage even on an unsuccessful request.
+    final class BilledFailure extends RuntimeException {
+        final Result usage;
+        BilledFailure(int input, int output, long providerMicros) {
+            usage = new Result(null, input, output, providerMicros);
+        }
+    }
+
     Result generate(String prompt);
 }
 

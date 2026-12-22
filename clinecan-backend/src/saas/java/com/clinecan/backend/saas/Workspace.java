@@ -45,7 +45,7 @@ public class Workspace {
         account(email).displayName = name.strip();
     }
 
-    record Dashboard(String email, String name, String role, long balance, boolean verified, int reserve, List<GenerationQueue.Job> jobs,
+    record Dashboard(String email, String name, String role, long balance, long debt, boolean verified, int reserve, List<GenerationQueue.Job> jobs,
                      List<Project.Summary> projects, List<CreditTransaction.Entry> history) {}
 
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
@@ -56,7 +56,7 @@ public class Workspace {
         var history = db.createQuery("from CreditTransaction where owner = :owner order by createdAt desc", CreditTransaction.class)
                 .setParameter("owner", user.id).getResultList().stream().map(CreditTransaction::entry).toList();
         return new Dashboard(email, user.displayName, user.role, db.find(CreditWallet.class, user.id).balance,
-                user.verified, GenerationQueue.HOLD, queue.list(email), projects, history);
+                db.find(CreditWallet.class, user.id).debt, user.verified, GenerationQueue.HOLD, queue.list(email), projects, history);
     }
 
     @Transactional(readOnly = true)

@@ -4,11 +4,12 @@ export type Account = {
   email: string;
   role: "USER" | "ADMIN";
   balance: number;
+  debt: number;
   reserve: number;
   verified: boolean;
   jobs: Job[];
   projects: Project[];
-  history: { createdAt: string; amount: number; balanceAfter: number; kind: string; projectId?: string; generationId?: string }[];
+  history: { createdAt: string; amount: number; balanceAfter: number; kind: string; projectId?: string; generationId?: string; orderId?: string; debtAfter: number }[];
 };
 
 export class ApiError extends Error {

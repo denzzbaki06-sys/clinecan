@@ -19,7 +19,10 @@ class GenerationQueue {
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
-    GenerationQueue(JdbcTemplate db, ObjectMapper json) {
+    private final WalletLedger ledger;
+
+    GenerationQueue(JdbcTemplate db, ObjectMapper json, WalletLedger ledger) {
+        this.ledger = ledger;
         this.db = db;
         this.json = json;
     }
@@ -66,6 +69,7 @@ class GenerationQueue {
         }
         if (db.queryForObject("select exists(select 1 from project where owner=? and request_id=?)",
                 Boolean.class, user.owner, request)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (exhausted(user.owner)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         Usage spent = usage(user.owner);
         if (spent.daily + HOLD > user.daily || spent.monthly + HOLD > user.monthly)
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
@@ -79,20 +83,43 @@ class GenerationQueue {
     }
 
     private void entry(UUID owner, UUID job, String kind, int delta, UUID project) {
-        long balance = db.queryForObject("update credit_wallet set balance=balance+? where owner=? returning balance",
-                Long.class, delta, owner);
-        db.update("""
-            insert into credit_transaction(id,owner,generation_id,kind,amount,balance_after,project_id,created_at)
-            values (?,?,?,?,?,?,?,clock_timestamp())
-            """, UUID.randomUUID(), owner, job, kind, delta, balance, project);
+        ledger.post(owner, kind, delta, job, project, null);
+    }
+
+    // Count starts, even if cancellation wins or the provider never returns a bill.
+    private boolean exhausted(UUID owner) {
+        return db.queryForObject("""
+            select count(*) >= 100 or count(*) filter(where started_at >= date_trunc('day',now(),'UTC')) >= 10
+                or coalesce(sum(provider_micros),0) >= 1200000
+                or coalesce(sum(provider_micros) filter(where started_at >= date_trunc('day',now(),'UTC')),0) >= 120000
+            from generation where owner=? and started_at >= date_trunc('month',now(),'UTC')
+            """, Boolean.class, owner);
     }
 
     public Optional<Job> claim() {
-        return db.query("""
-            update generation set state='RUNNING',started_at=clock_timestamp()
-            where id=(select id from generation where state='QUEUED' order by created_at
-                      for update skip locked limit 1) returning *
-            """, JOB).stream().findFirst();
+        var candidates = db.query("""
+            select * from generation where state='QUEUED' order by created_at
+            for update skip locked limit 1
+            """, JOB);
+        if (candidates.isEmpty()) return Optional.empty();
+        Job job = candidates.getFirst();
+        UUID owner = db.queryForObject("""
+            select w.owner from credit_wallet w join generation g on g.owner=w.owner
+            where g.id=? for update of w
+            """, UUID.class, job.id);
+        // Serialize the global dispatch check only until the claim commits, never during inference.
+        db.queryForList("select pg_advisory_xact_lock(347182, 3)");
+        boolean globalCap = db.queryForObject("""
+            select count(*) >= 10000 or count(*) filter(where started_at >= date_trunc('day',now(),'UTC')) >= 1000
+            from generation where started_at >= date_trunc('month',now(),'UTC')
+            """, Boolean.class);
+        if (globalCap || exhausted(owner)) {
+            settle(job, null, "FAILED");
+            return Optional.empty();
+        }
+        return Optional.of(db.queryForObject("""
+            update generation set state='RUNNING',started_at=clock_timestamp() where id=? returning *
+            """, JOB, job.id));
     }
 
     public List<Job> list(String email) {
@@ -121,9 +148,9 @@ class GenerationQueue {
         } else if (result != null && Set.of("CANCELLED","FAILED").contains(job.state)) {
             // A late reply can incur provider cost, but never resurrect the job or debit the user.
             db.update("""
-                update generation set input_tokens=?,output_tokens=?,cost_micros=?
-                where id=? and started_at is not null and cost_micros=0
-                """, result.input(), result.output(), result.micros(), id);
+                update generation set input_tokens=?,output_tokens=?,cost_micros=?,provider_micros=?
+                where id=? and started_at is not null and provider_micros is null
+                """, result.input(), result.output(), result.micros(), result.providerMicros(), id);
         }
     }
 
@@ -140,7 +167,7 @@ class GenerationQueue {
         entry(owner, job.id, "RELEASE", job.reserved, null);
         UUID project = null;
         int charge = 0;
-        if (result != null && "COMPLETED".equals(result.response().status()) && result.credits() <= job.reserved) {
+        if (result != null && result.response() != null && "COMPLETED".equals(result.response().status()) && result.credits() <= job.reserved) {
             state = "COMPLETED";
             charge = result.credits();
             project = UUID.randomUUID();
@@ -152,9 +179,9 @@ class GenerationQueue {
         }
         db.update("""
             update generation set state=?,charged=?,project_id=?,input_tokens=?,output_tokens=?,
-              cost_micros=?,finished_at=clock_timestamp() where id=?
+              cost_micros=?,provider_micros=?,finished_at=clock_timestamp() where id=?
             """, state, charge, project, result == null ? 0 : result.input(), result == null ? 0 : result.output(),
-            result == null ? 0 : result.micros(), job.id);
+            result == null ? 0 : result.micros(), result == null ? null : result.providerMicros(), job.id);
     }
 
     public List<Map<String,Object>> report() {
@@ -162,6 +189,11 @@ class GenerationQueue {
             select a.id, a.email, a.daily_limit, a.monthly_limit, count(g.id) jobs,
                    coalesce(sum(g.input_tokens),0) inputs, coalesce(sum(g.output_tokens),0) outputs,
                    coalesce(sum(g.cost_micros),0) micros, coalesce(sum(g.charged),0) credits,
+                   coalesce(sum(g.provider_micros),0) provider_total,
+                   coalesce(sum(g.provider_micros) filter(where g.state='CANCELLED'),0) cancelled_cost,
+                   coalesce(sum(g.provider_micros) filter(where g.state='FAILED'),0) failed_cost,
+                   count(*) filter(where g.started_at is not null and g.state in ('FAILED','CANCELLED')
+                       and g.provider_micros is null) unreported,
                    coalesce(sum(g.reserved) filter(where g.state in ('QUEUED','RUNNING')),0) held
             from account a left join generation g on a.id=g.owner group by a.id order by a.email
             """);

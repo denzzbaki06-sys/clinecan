@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, type Account, type Project } from "./api";
 import type { GeneratedFile } from "../types/agent";
 import "./dashboard.css";
+import Store, { SalesReport } from "./Store";
 import UsageReport from "./Usage";
 import Recovery from "./Recovery";
 
@@ -10,6 +11,7 @@ const states = {
   FAILED: "Başarısız · Kredi iade edildi", CANCELLED: "İptal edildi · Kredi iade edildi",
 };
 const labels: Record<string, string> = {
+  PURCHASE: "Kredi paketi", REFUND: "İade", CHARGEBACK: "Ters ibraz",
   HOLD: "Rezervasyon", RELEASE: "Rezervasyon kaldırıldı", WELCOME: "Hoş geldin",
 };
 
@@ -18,6 +20,7 @@ function date(value: string) {
 }
 
 export default function Dashboard() {
+  const [tab, setTab] = useState("home");
   const [account, setAccount] = useState<Account | null>(null);
   const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -53,6 +56,7 @@ export default function Dashboard() {
   }, [account, busy]);
 
   function clear() {
+    setTab("home");
     setSent(false);
     setAccount(null);
     setFiles([]);
@@ -132,6 +136,16 @@ export default function Dashboard() {
     </section> : <>
       <small>ÇALIŞMA ALANI · {account.role}</small>
       <h1>Merhaba, {account.name}</h1>
+      <nav className="store-tabs">
+        <button aria-pressed={tab === "home"} onClick={() => setTab("home")}>Çalışma alanı</button>
+        <button aria-pressed={tab === "store"} onClick={() => setTab("store")}>Kredi mağazası</button>
+        {account.role === "ADMIN" && <button aria-pressed={tab === "sales"} onClick={() => setTab("sales")}>Satışlar</button>}
+      </nav>
+      {account.debt > 0 && <p role="alert">{account.debt} kredi borcu yeni yüklemelerden düşülür.</p>}
+      {tab === "store" ? <>
+        <h2>{account.balance} kredi</h2>
+        <Store verified={account.verified} refresh={async () => setAccount(await api<Account>("me"))} />
+      </> : tab === "sales" && account.role === "ADMIN" ? <SalesReport /> : <>
       {account.role === "ADMIN" && <UsageReport />}
       {!account.verified && <section>
         <h2>E-posta doğrulama</h2>
@@ -196,10 +210,10 @@ export default function Dashboard() {
             <small>BAKİYE</small>
             <h2>{account.balance} kredi</h2>
             <h3>Kredi hareketleri</h3>
-            {account.history.map(entry => <article key={entry.kind + (entry.generationId ?? entry.projectId ?? "")}>
+            {account.history.map(entry => <article key={entry.kind + (entry.orderId ?? entry.generationId ?? entry.projectId ?? "")}>
               <b>{entry.amount > 0 ? "+" : ""}{entry.amount}</b> · {labels[entry.kind] ??
                 account.projects.find(p => p.id === entry.projectId)?.name ?? "Proje"}
-              <p>{date(entry.createdAt)} · Kalan {entry.balanceAfter}</p>
+              <p>{date(entry.createdAt)} · Kalan {entry.balanceAfter}{entry.debtAfter > 0 && " · Borç " + entry.debtAfter}</p>
             </article>)}
           </section>
           <section>
@@ -218,6 +232,7 @@ export default function Dashboard() {
           </section>
         </div>
       </div>
+      </>}
     </>}
   </main>;
 }

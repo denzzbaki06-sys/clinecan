@@ -80,6 +80,7 @@ class SaasTest {
     @Test void sessionsOwnershipAndRoles() throws Exception {
         try (var a = new Browser(); var b = new Browser()) {
             a.call("GET", "me", "", 401);
+            a.call("GET", "payments/orders", "", 401);
             a.call("POST", "register", "{}", 403);
             a.login(email);
             assertEquals("USER", a.get("me").get("role").asString());
@@ -88,6 +89,8 @@ class SaasTest {
             assertEquals("Deniz", a.get("me").get("name").asString());
             var body = json.writeValueAsString(Map.of("requestId", UUID.randomUUID(), "prompt", "task manager"));
             a.call("GET", "admin/usage", "", 403);
+            a.call("GET", "admin/sales", "", 403);
+            a.call("POST", "admin/sales/" + UUID.randomUUID() + "/refund", "{}", 403);
             a.call("POST", "projects", body, 403);
             String verify = json.writeValueAsString(Map.of("token", code()));
             a.call("POST", "verify", verify, 200);
@@ -114,6 +117,7 @@ class SaasTest {
             a.token = a.get("csrf").get("token").asString();
             a.call("POST", "login", "email=" + email + "&password=" + password, 204);
             assertTrue(a.get("admin/usage").isArray());
+            assertTrue(a.get("admin/sales").get("orders").isArray());
             assertTrue(a.get("admin/stats").get("users").asLong() >= 2);
         }
     }
@@ -137,6 +141,8 @@ class SaasTest {
             user.login(email);
             user.token = null;
             user.call("POST", "projects", "{}", 403);
+            user.call("POST", "payments/orders", "{}", 403);
+            user.call("POST", "payments/webhook", "{}", 403);
             user.call("PUT", "me", "{\"name\":\"Changed\"}", 403);
             assertEquals("Ada", user.get("me").get("name").asString());
             user.token = user.get("csrf").get("token").asString();
