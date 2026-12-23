@@ -22,14 +22,15 @@ class ResponsesTest {
                 return StructuredJson.MAPPER.readTree("""
                     {"status":"completed","model":"%s","usage":{"input_tokens":3000,
                     "input_tokens_details":{"cached_tokens":2000},"output_tokens":1000},
-                    "output":[{"type":"message","content":[{"type":"output_text","text":"<html>Hello</html>"}]}]}
+                    "output":[{"type":"message","content":[{"type":"output_text","text":"{\\"html\\":\\"<html>Hello</html>\\",\\"js\\":\\"alert(1)\\",\\"css\\":\\"body{}\\",\\"server\\":\\"export {}\\"}"}]}]}
                     """.formatted(model.model));
             });
-            var result = api.generate("demo",model);
+            var result = api.generate("[FULLSTACK] demo",model);
             assertEquals(2,calls.get());
             assertEquals(2000,result.cached());
-            assertEquals(model==ECONOMY ? 2200 : 11000,result.providerMicros());
-            assertEquals(model==ECONOMY ? 1 : 3,result.credits());
+            assertEquals(model==ECONOMY ? 5400 : 18000,result.providerMicros());
+            assertEquals(model==ECONOMY ? 2 : 5,result.credits());
+            assertEquals(4,result.response().files().size());
             assertEquals("index.html",result.response().files().getFirst().path());
         }
     }
@@ -45,7 +46,7 @@ class ResponsesTest {
         var timeout = new OpenAiResponses((path,body) -> { throw new HttpTimeoutException("timeout"); });
         assertThrows(OpenAiResponses.Timeout.class, () -> timeout.generate("test",ECONOMY));
         var missing = new OpenAiResponses((path,body) -> StructuredJson.MAPPER.readTree(path.isEmpty()
-                ? "{\"model\":\"gpt-4.1-mini-2025-04-14\"}" : "{\"input_tokens\":10}"));
+                ? "{\"model\":\"gpt-5.4-mini-2026-03-17\"}" : "{\"input_tokens\":10}"));
         assertThrows(IllegalArgumentException.class, () -> missing.generate("test",ECONOMY));
         assertThrows(IllegalArgumentException.class, () -> ADVANCED.cost(1,2,0));
     }

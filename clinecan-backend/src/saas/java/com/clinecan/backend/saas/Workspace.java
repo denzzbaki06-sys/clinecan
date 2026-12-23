@@ -13,7 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("saas")
 @Transactional
 public class Workspace {
-    static final int GIFT = 10;
+    static final int GIFT = 3;
     private final EntityManager db;
     private final PasswordEncoder passwords;
     private final GenerationQueue queue;

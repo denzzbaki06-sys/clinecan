@@ -31,7 +31,7 @@ class WorkspaceController {
                         @NotBlank @Size(max=80) String name,
                         @NotBlank @Size(min=12,max=128) String password) {}
     record ProfileEdit(@NotBlank @Size(max=80) String name) {}
-    record Generation(@NotNull UUID requestId, @NotBlank @Size(max=10000) String prompt, ModelRate model) {}
+    record Generation(@NotNull UUID requestId, @NotBlank @Size(max=10000) String prompt, ModelRate model, Integer quote) {}
 
     @GetMapping("/csrf")
     Map<String,String> csrf(CsrfToken token) {
@@ -59,7 +59,7 @@ class WorkspaceController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     GenerationQueue.Job generate(Principal user, @Valid @RequestBody Generation input) {
         return queue.enqueue(user.getName(), input.requestId(), input.prompt(),
-                input.model() == null ? ModelRate.DEMO : input.model());
+                input.model() == null ? ModelRate.DEMO : input.model(),input.quote());
     }
 
     @GetMapping(value="/projects/{id}", produces="application/json")

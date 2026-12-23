@@ -25,13 +25,41 @@ class Finance {
 
     @GetMapping("/models")
     Map<String,Object> models() {
-        return Map.of("engine",ai.enabled() ? "OPENAI" : "SIMULATION","options",ModelRate.options());
+        return Map.of("engine",ai.enabled() ? "OPENAI" : "SIMULATION","options",ModelRate.options(db));
+    }
+
+    @GetMapping("/admin/pricing")
+    Map<String,Object> pricing() {
+        return Map.of("packs",db.queryForList("select sku,credits,price_kurus from credit_pack order by price_kurus"),
+            "rates",db.queryForList("select * from tariff order by tier"),
+            "budget",db.queryForMap("select * from system_budget where id=1"));
+    }
+
+    record Settings(String key,int first,int second,int third,int commission,int spread) {}
+
+    @PutMapping("/admin/pricing")
+    @org.springframework.transaction.annotation.Transactional
+    void update(@RequestBody Settings s) {
+        int changed=0;
+        if ("budget".equals(s.key) && s.first>=0 && s.second>=s.first && s.third>=0 &&
+                s.commission>=0 && s.commission<=10000 && s.spread>=0 && s.spread<=10000) {
+            changed=db.update("update system_budget set daily_micros=?,monthly_micros=?,server_kurus=?,commission_bp=?,fx_bp=? where id=1",
+                s.first,s.second,s.third,s.commission,s.spread);
+        } else if ("ECONOMY".equals(s.key)||"ADVANCED".equals(s.key)) {
+            var model=ModelRate.valueOf(s.key);
+            if (s.first>=model.inputRate && s.first<=100000 && s.second>=model.cachedRate &&
+                    s.second<=s.first && s.third>=model.outputRate && s.third<=200000)
+                changed=db.update("update tariff set uncached=?,cached=?,emitted=? where tier=?",s.first,s.second,s.third,s.key);
+        } else if (s.first>0 && s.first<=100000 && s.second>0 && s.second<=100000000) {
+            changed=db.update("update credit_pack set credits=?,price_kurus=? where sku=?",s.first,s.second,s.key);
+        }
+        if(changed!=1) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
     }
 
     @GetMapping("/admin/finance")
     Map<String,Object> summary() {
         var row = db.queryForMap("""
-            select (select coalesce(sum(price_kurus),0) from payment_order where state in ('PAID','REFUND_PENDING')) revenue,
+            select (select coalesce(sum(price_kurus),0) from payment_order where provider in ('MOCK','IYZICO_SANDBOX') and state in ('PAID','REFUND_PENDING')) revenue,
               coalesce(sum(provider_micros) filter(where engine='OPENAI'),0) api,
               coalesce(sum(provider_micros) filter(where engine='SIMULATION'),0) simulated,
               coalesce(sum(max_micros) filter(where provider_micros is null and started_at is not null),0) exposure,
@@ -40,9 +68,20 @@ class Finance {
             from generation
             """);
         BigDecimal revenue = new BigDecimal(row.get("revenue").toString()).movePointLeft(2);
-        BigDecimal costs = new BigDecimal(row.get("api").toString()).add(new BigDecimal(row.get("simulated").toString()));
+        var budget=db.queryForMap("select * from system_budget where id=1");
+        BigDecimal api=new BigDecimal(row.get("api").toString()).movePointLeft(6).multiply(fx);
+        BigDecimal simulated=new BigDecimal(row.get("simulated").toString()).movePointLeft(6).multiply(fx);
+        BigDecimal server=new BigDecimal(budget.get("server_kurus").toString()).movePointLeft(2);
+        BigDecimal commission=revenue.multiply(new BigDecimal(budget.get("commission_bp").toString()).movePointLeft(4));
+        BigDecimal spread=new BigDecimal(budget.get("fx_bp").toString()).movePointLeft(4);
         row.put("fx",fx);
-        row.put("estimatedTry",revenue.subtract(costs.movePointLeft(6).multiply(fx)).setScale(4,RoundingMode.HALF_UP));
+        row.put("realRevenue",BigDecimal.ZERO); // There is no live checkout provider.
+        row.put("server",server);
+        row.put("commission",commission);
+        row.put("exchange",api.multiply(spread));
+        row.put("realNet",api.multiply(BigDecimal.ONE.add(spread)).add(server).negate());
+        row.put("estimatedTry",revenue.subtract(commission).subtract(server)
+            .subtract(simulated.multiply(BigDecimal.ONE.add(spread))).setScale(4,RoundingMode.HALF_UP));
         return row;
     }
 }

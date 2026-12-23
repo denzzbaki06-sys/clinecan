@@ -27,6 +27,7 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [full,setFull] = useState(false);
   const [requestId, setRequestId] = useState("");
   const [doc, setDoc] = useState<Document>();
   const [models,setModels] = useState<{engine:string; options:{tier:string; model:string; credits:number}[]}>();
@@ -105,7 +106,7 @@ export default function Dashboard() {
   async function generate() {
     const key = requestId || crypto.randomUUID();
     setRequestId(key);
-    await api("projects", { requestId: key, prompt, model: tier });
+    await api("projects", { requestId: key, prompt: full ? "[FULLSTACK] " + prompt : prompt, model: tier, quote: option?.credits });
     setAccount(await api<Account>("me"));
     setPrompt("");
     setRequestId("");
@@ -124,7 +125,7 @@ export default function Dashboard() {
     {!account ? <section className="auth">
       <small>DEMO HESABI</small>
       <h1>{register ? "Hesap oluştur" : "Giriş yap"}</h1>
-      <p>10 deneme kredisiyle başla. Ödeme alınmaz.</p>
+      <p>3 deneme kredisiyle başla. Ödeme alınmaz.</p>
       <form onSubmit={e => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
@@ -177,6 +178,8 @@ export default function Dashboard() {
         <div>
           <section>
             <h2>Yeni proje</h2>
+            <label>Uygulama türü<select disabled={busy} value={full ? "full" : "web"} onChange={e => { setFull(e.target.value === "full"); setRequestId(""); }}>
+              <option value="web">Frontend</option><option value="full">Full-stack · Node.js</option></select></label>
             <label>Model
               <select value={tier} disabled={busy} onChange={e => { setTier(e.target.value); setRequestId(""); }}>
                 {models?.options.map(m => <option key={m.tier} value={m.tier}>
@@ -184,9 +187,9 @@ export default function Dashboard() {
                 </option>)}
               </select>
             </label>
-            <p>{models?.engine === "OPENAI" ? "OpenAI" : "Simülasyon"} · En fazla {option?.credits} kredi ayrılır. Kullanılmayan kısım iade edilir.</p>
+            <p>{models?.engine === "OPENAI" ? "OpenAI" : "Simülasyon"} · Başarılı işlem 1–{option?.credits} kredi · {option?.credits} kredi ayrılır. Kullanılmayan kısım iade edilir.</p>
             <textarea aria-label="Proje fikri" placeholder="Örneğin bir görev takip uygulaması"
-              disabled={busy} maxLength={10000} value={prompt} onChange={e => {
+              disabled={busy} maxLength={9988} value={prompt} onChange={e => {
                 setPrompt(e.target.value);
                 setRequestId("");
               }} />

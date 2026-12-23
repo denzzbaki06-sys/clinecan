@@ -22,8 +22,11 @@ class OpenAiResponses {
 
     private final Transport transport;
     private static final String RULES = """
-        Build the requested app as one self-contained index.html file. Return only the HTML document,
-        including inline CSS and vanilla JavaScript. No external resources, network calls, or Markdown.
+        Return a JSON object with string fields html, css, js, server. No Markdown.
+        html is index.html linking style.css and app.js. Use vanilla JavaScript, no external dependencies.
+        For [FULLSTACK] include a working Node.js server.mjs using only node:http and node:fs,
+        serving the three static files by explicit allowlist and a JSON API used by app.js.
+        Provide local fallback data for offline preview. Otherwise server must be empty.
         """;
 
     @Autowired
@@ -71,6 +74,8 @@ class OpenAiResponses {
             if (input>rate.maxInput) throw new InputRejected();
             body.put("max_output_tokens",rate.maxOutput);
             body.put("store",false);
+            body.put("reasoning",Map.of("effort","none"));
+            body.put("text",Map.of("format",Map.of("type","json_object")));
             body.put("service_tier","default");
             return parse(transport.post("",body),rate,prompt);
         } catch (HttpTimeoutException timeout) {
@@ -99,11 +104,24 @@ class OpenAiResponses {
                     if ("output_text".equals(part.path("type").asString(""))) html.append(part.path("text").asString(""));
                 }
             }
-            String document = html.toString().strip();
-            if (document.length()<=250_000 && document.indexOf(0)<0 &&
-                    document.toLowerCase(Locale.ROOT).matches("(?s)(<!doctype html>|<html).*?</html>")) {
-                app = new AgentResponse("clinecan-app",prompt,"COMPLETED",List.of(),
-                    List.of(new GeneratedFile("index.html",document)),"LLM","",null,null,null,null,null);
+            try {
+                var source=StructuredJson.MAPPER.readTree(html.toString());
+                var files=new ArrayList<GeneratedFile>();
+                boolean full=prompt.startsWith("[FULLSTACK]");
+                for (String key : full ? List.of("html","css","js","server") : List.of("html","css","js")) {
+                    String content=source.path(key).asString("");
+                    if (!source.path(key).isString() || content.isBlank() || content.length()>100000 || content.indexOf(0)>=0)
+                        throw new IllegalArgumentException();
+                    files.add(new GeneratedFile(switch(key) {
+                        case "html" -> "index.html";
+                        case "js" -> "app.js";
+                        case "css" -> "style.css";
+                        default -> "server.mjs";
+                    },content));
+                }
+                app=new AgentResponse("clinecan-app",prompt,"COMPLETED",List.of(),files,"LLM","",null,null,null,null,null);
+            } catch (RuntimeException invalid) {
+                // Preserve verified token costs even when no usable project was produced.
             }
         }
         return new GenerationProvider.Result(app,in,out,cost,cached,rate);

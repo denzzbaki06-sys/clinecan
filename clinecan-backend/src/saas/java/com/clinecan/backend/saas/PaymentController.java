@@ -17,7 +17,7 @@ class PaymentController {
 
     PaymentController(PaymentStore store) { this.store = store; }
 
-    record Purchase(@NotBlank @Size(max=32) String sku, @NotNull UUID requestId) {}
+    record Purchase(@NotBlank @Size(max=32) String sku, @NotNull UUID requestId,Integer credits,Integer price) {}
     record Evidence(@NotBlank @Pattern(regexp="[a-zA-Z0-9._/-]{4,80}") String reference) {}
 
     @GetMapping("/payments/catalog")
@@ -25,7 +25,7 @@ class PaymentController {
 
     @PostMapping("/payments/orders")
     PaymentStore.Session create(Principal user, @Valid @RequestBody Purchase purchase) {
-        return store.create(user.getName(), purchase.sku(), purchase.requestId());
+        return store.create(user.getName(), purchase.sku(), purchase.requestId(),purchase.credits(),purchase.price());
     }
 
     @GetMapping("/payments/orders")

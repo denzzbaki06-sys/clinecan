@@ -34,9 +34,9 @@ class SpendGuard {
                   (outstanding or started_at>=date_trunc('day',statement_timestamp(),'UTC'))),0) as user_daily
               from exposure
             )
-            select daily+? <= b.daily_micros and monthly+? <= b.monthly_micros
-               and user_daily+? <= a.daily_micros and user_monthly+? <= a.monthly_micros
-            from totals cross join system_budget b cross join account a where b.id=1 and a.id=?
+            select totals.daily+? <= b.daily_micros and totals.monthly+? <= b.monthly_micros
+               and user_daily+? <= greatest(a.daily_micros,l.paid*4000) and user_monthly+? <= greatest(a.monthly_micros,l.paid*4000)
+            from totals cross join system_budget b cross join account a join package_limits l on l.id=a.id where b.id=1 and a.id=?
             """, Boolean.class,owner,owner,extra,extra,extra,extra,owner);
     }
 }

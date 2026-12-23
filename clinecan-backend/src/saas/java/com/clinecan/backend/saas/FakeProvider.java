@@ -1,6 +1,7 @@
 package com.clinecan.backend.saas;
 
 import com.clinecan.backend.model.AgentResponse;
+import com.clinecan.backend.model.GeneratedFile;
 import com.clinecan.backend.service.AgentService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -59,8 +60,36 @@ class FakeProvider implements GenerationProvider {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public Result generate(String prompt) {
-        AgentResponse response = agent.run(prompt);
+        AgentResponse response = prompt.startsWith("[FULLSTACK]") ? fullStack(prompt) : agent.run(prompt);
         int output = response.files().stream().mapToInt(f -> tokens(f.path()) + tokens(f.content())).sum();
         return new Result(response, tokens(prompt), output);
+    }
+
+    private AgentResponse fullStack(String prompt) {
+        return new AgentResponse("local-demo",prompt,"COMPLETED",java.util.List.of(),java.util.List.of(
+            new GeneratedFile("index.html","""
+                <!doctype html><meta charset="utf-8"><link rel="stylesheet" href="style.css">
+                <h1>Görevler</h1><ul></ul><script src="app.js"></script>
+                """),
+            new GeneratedFile("style.css","body{font:18px system-ui;margin:3rem;color:#204043}"),
+            new GeneratedFile("app.js","""
+                fetch('/api/tasks').then(r=>r.json()).catch(()=>['Önizleme']).then(tasks=>{
+                  for(const task of tasks) {
+                    const item=document.createElement('li');
+                    item.textContent=task;
+                    document.querySelector('ul').append(item);
+                  }
+                });
+                """),
+            new GeneratedFile("server.mjs","""
+                import {createServer} from 'node:http';
+                import {readFileSync} from 'node:fs';
+                createServer((req,res)=>{
+                  if(req.url==='/api/tasks') return res.writeHead(200,{'Content-Type':'application/json'}).end('["Demo"]');
+                  const file=new Map([['/','index.html'],['/style.css','style.css'],['/app.js','app.js']]).get(req.url);
+                  if(!file) return res.writeHead(404).end();
+                  res.end(readFileSync(new URL(file,import.meta.url)));
+                }).listen(3000,'127.0.0.1');
+                """)),"DEMO","",null,null,null,null,null);
     }
 }

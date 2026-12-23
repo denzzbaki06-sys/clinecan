@@ -52,6 +52,10 @@ class PaymentStore {
     }
 
     Session create(String email, String sku, UUID request) {
+        return create(email,sku,request,null,null);
+    }
+
+    Session create(String email,String sku,UUID request,Integer credits,Integer price) {
         if ("DISABLED".equals(provider.name())) throw new ResponseStatusException(FORBIDDEN);
         UUID owner = user(email);
         UUID id = UUID.randomUUID();
@@ -65,6 +69,8 @@ class PaymentStore {
                 """, id, owner, request, provider.name(), sku);
             if (created == 1) event(id, "CREATING", owner, null);
             Order saved = find("owner=? and request_id=?", owner, request);
+            if ((credits!=null && credits!=saved.credits()) || (price!=null && price!=saved.priceKurus()))
+                throw new ResponseStatusException(CONFLICT);
             if (!saved.sku().equals(sku) || !saved.provider().equals(provider.name()))
                 throw new ResponseStatusException(CONFLICT);
             return saved;

@@ -48,10 +48,10 @@ class PaymentsTest {
         assertThrows(ResponseStatusException.class, () -> store.create(other,"START",key));
         assertThrows(ResponseStatusException.class, () -> store.create(email,"PLUS",key));
         parallel(() -> store.confirm(email,id));
-        assertEquals(30,workspace.dashboard(email).balance());
+        assertEquals(23,workspace.dashboard(email).balance());
         parallel(() -> store.refund(other,id));
         store.confirm(email,id);
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
         assertEquals(3,workspace.dashboard(email).history().size());
         assertEquals("REFUNDED",store.orders(email).getFirst().get("state"));
         assertThrows(ResponseStatusException.class, () -> store.reverse(other,id,true,"duplicate"));
@@ -94,15 +94,15 @@ class PaymentsTest {
         UUID id = payments.create(email,"PLUS",UUID.randomUUID()).id();
         var event = new PaymentProvider.Notice("CHECKOUT_FORM_AUTH",payment,token,id.toString(),"SUCCESS");
         assertThrows(ResponseStatusException.class, () -> payments.webhook(event,"invalid"));
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
         parallel(() -> payments.webhook(event,"valid"));
-        assertEquals(70,workspace.dashboard(email).balance());
+        assertEquals(63,workspace.dashboard(email).balance());
         assertThrows(ResponseStatusException.class, () -> payments.refund(other,id));
         payments.refund(other,id);
         assertEquals(1,refunds.get());
         assertEquals("REFUND_PENDING",payments.orders(email).getFirst().get("state"));
         payments.reverse(other,id,false,"sandbox-case");
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
     }
 
     @Test void failureBillSurvivesRefundAndUnknownUsageRemainsUnreported() {
@@ -113,7 +113,7 @@ class PaymentsTest {
         var row = queue.report().stream().filter(r -> email.equals(r.get("email"))).findFirst().orElseThrow();
         assertEquals(731,((Number)row.get("failed_cost")).longValue());
         assertEquals(1,((Number)row.get("unreported")).longValue());
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
     }
 
     @Test void cancelledAndFailedWorkCountsAgainstProviderCap() {
@@ -130,7 +130,7 @@ class PaymentsTest {
         var usage = queue.report().stream().filter(row -> email.equals(row.get("email"))).findFirst().orElseThrow();
         assertEquals(500,((Number)usage.get("cancelled_cost")).longValue());
         assertEquals(500,((Number)usage.get("failed_cost")).longValue());
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
     }
 
     @Test void pendingCheckoutReconcilesOnlyAfterProviderConfirmation() {
@@ -149,12 +149,12 @@ class PaymentsTest {
         assertEquals(0,checks.get());
         db.update("update payment_order set next_check=now() where id=?",id);
         assertThrows(ResponseStatusException.class,payments::reconcileNext);
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
         db.update("update payment_order set next_check=now() where id=?",id);
         payments.reconcileNext();
         payments.reconcileNext();
         assertEquals(2,checks.get());
-        assertEquals(30,workspace.dashboard(email).balance());
+        assertEquals(23,workspace.dashboard(email).balance());
     }
 
     @Test void timeoutRetainsMaximumExposureUntilLateBill() {
@@ -162,7 +162,7 @@ class PaymentsTest {
         var job = queue.enqueue(email,UUID.randomUUID(),"test",ModelRate.ECONOMY);
         queue.claim();
         queue.fail(job.id(),"TIMEOUT");
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
         assertEquals("TIMEOUT",queue.list(email).getFirst().failureReason());
         assertThrows(ResponseStatusException.class, () -> queue.enqueue(email,UUID.randomUUID(),"again",ModelRate.ECONOMY));
         queue.finish(job.id(),new GenerationProvider.Result(null,0,0,0,0,ModelRate.ECONOMY));
@@ -199,18 +199,19 @@ class PaymentsTest {
     }
 
     @Test void advancedQuoteAndLateUsageSettleOnlyOnce() {
+        store.confirm(email,store.create(email,"START",UUID.randomUUID()).id());
         var job = queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ADVANCED);
-        assertEquals(38912,job.maxMicros());
-        assertEquals(10,job.reserved());
-        assertEquals(0,workspace.dashboard(email).balance());
+        assertEquals(74240,job.maxMicros());
+        assertEquals(19,job.reserved());
+        assertEquals(4,workspace.dashboard(email).balance());
         queue.claim();
-        var result = new GenerationProvider.Result(provider.generate("app").response(),3000,1000,11000,2000,ModelRate.ADVANCED);
+        var result = new GenerationProvider.Result(provider.generate("app").response(),3000,1000,18000,2000,ModelRate.ADVANCED);
         queue.finish(job.id(),result);
         queue.finish(job.id(),result);
         var done = queue.list(email).getFirst();
         assertEquals(2000,done.cachedTokens());
-        assertEquals(3,done.charged());
-        assertEquals(7,workspace.dashboard(email).balance());
+        assertEquals(5,done.charged());
+        assertEquals(18,workspace.dashboard(email).balance());
     }
 
     @Test void monthlyProviderCapPreventsDispatchBeforeReservation() {
@@ -218,6 +219,43 @@ class PaymentsTest {
         assertEquals(429,assertThrows(ResponseStatusException.class,
                 () -> queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ADVANCED)).getStatusCode().value());
         assertTrue(queue.list(email).isEmpty());
-        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).balance());
+    }
+
+    @Autowired Finance finance;
+
+    @Test void priceChangesDoNotRepriceReservedWork() {
+        assertThrows(ResponseStatusException.class,()->queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ECONOMY,1));
+        var job=queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ECONOMY,3);
+        try {
+            finance.update(new Finance.Settings("ECONOMY",1500,150,9000,0,0));
+            assertEquals(6,ModelRate.options(db).getFirst().credits());
+            assertEquals(job.id(),queue.claim().orElseThrow().id());
+            queue.finish(job.id(),new GenerationProvider.Result(provider.generate("app").response(),1000,1000,5250,0,ModelRate.ECONOMY));
+            assertEquals(5250,queue.list(email).getFirst().costMicros());
+            assertEquals(1,workspace.dashboard(email).balance());
+        } finally {
+            finance.update(new Finance.Settings("ECONOMY",750,75,4500,0,0));
+        }
+    }
+
+    @Test void proLimitsFollowPaymentAndReversal() {
+        var id=store.create(email,"PRO",UUID.randomUUID()).id();
+        store.confirm(email,id);
+        assertEquals(54990,db.queryForObject("select price_kurus from payment_order where id=?",Integer.class,id));
+        String query="select monthly from package_limits join account using(id) where email=?";
+        assertEquals(150L,db.queryForObject(query,Long.class,email));
+        store.refund(other,id);
+        assertEquals(100L,db.queryForObject(query,Long.class,email));
+    }
+
+    @Test void staleCheckoutIsRejectedBeforeProviderAndFullStackStaysData() {
+        assertThrows(ResponseStatusException.class,
+            () -> store.create(email,"START",UUID.randomUUID(),20,1990));
+        assertTrue(store.orders(email).isEmpty());
+        var demo=provider.generate("[FULLSTACK] tasks",ModelRate.ECONOMY);
+        assertEquals(List.of("index.html","style.css","app.js","server.mjs"),
+            demo.response().files().stream().map(file->file.path()).toList());
+        assertTrue(demo.credits()<=3);
     }
 }

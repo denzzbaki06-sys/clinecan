@@ -33,7 +33,7 @@ export default function Store({ verified, refresh }: { verified: boolean; refres
     setMessage("");
     try {
       if (!id && choice) {
-        const session = await api<Session>("payments/orders", {sku: choice.pack.sku, requestId: choice.key});
+        const session = await api<Session>("payments/orders", {sku: choice.pack.sku, credits: choice.pack.credits, price: choice.pack.price_kurus, requestId: choice.key});
         if (session.provider === "IYZICO_SANDBOX" && session.url) {
           window.location.assign(session.url);
           return;
@@ -59,11 +59,13 @@ export default function Store({ verified, refresh }: { verified: boolean; refres
       <h2>Kredi paketleri</h2>
       <p>Gerçek tahsilat yapılmaz. Krediler yalnızca bu prototipte geçerlidir.</p>
       {!verified && <p>Satın almak için önce hesabındaki e-posta adresini doğrula.</p>}
-      <div className="packs">{catalog?.provider === "DISABLED" ? <p>Ödemeler kapalı.</p> : catalog?.packs.map(pack => <article key={pack.sku}>
+      {catalog?.provider === "DISABLED" && <p>Ödemeler kapalı.</p>}
+      <p>Free · 3 başlangıç kredisi · Ücretsiz</p>
+      <div className="packs">{catalog?.packs.map(pack => <article key={pack.sku}>
         <small>{pack.title}</small>
         <h2>{pack.credits} kredi</h2>
         <p>{money(pack.price_kurus)}</p>
-        <button disabled={!verified || busy} aria-pressed={choice?.pack.sku === pack.sku}
+        <button disabled={catalog?.provider === "DISABLED" || !verified || busy} aria-pressed={choice?.pack.sku === pack.sku}
           onClick={() => {
             if (choice?.pack.sku !== pack.sku) setChoice({ pack, key: crypto.randomUUID() });
             setMessage("");
