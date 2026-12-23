@@ -48,3 +48,7 @@
 .workspace button[aria-pressed=true] { background: var(--caramel); color: var(--bg-primary); }
 .workspace .packs { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); }
 .workspace .packs article { padding: 18px; background: var(--bg-secondary); border-radius: 16px; border: 1px solid var(--border); }
+.workspace select { display:block; width:100%; padding:12px; color:var(--cream); background:var(--bg-primary); border:1px solid var(--border); border-radius:12px; }
+.workspace .editor textarea { font: 13px/1.55 monospace; min-height:260px; }
+.workspace .editor a { color:var(--caramel); padding:12px; }
+.workspace iframe { display:block; width:100%; height:440px; margin-top:12px; border:1px solid var(--border); border-radius:12px; background:white; }

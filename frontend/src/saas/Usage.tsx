@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 
 type Usage = {
-  id: string; email: string; jobs: number; inputs: number; outputs: number;
+  id: string; email: string; jobs: number; inputs: number; cached: number; outputs: number;
   credits: number; held: number; micros: number; daily_limit: number; monthly_limit: number;
   provider_total: number; failed_cost: number; cancelled_cost: number; unreported: number;
 };
@@ -31,14 +31,14 @@ export default function UsageReport() {
   return <section>
     <small>YÖNETİCİ · TÜM ZAMANLAR</small>
     <h2>Kullanım ve maliyet</h2>
-    <p>Simülasyon · Toplam {(rows.reduce((sum, row) => sum + row.micros, 0) / 1e6).toFixed(6)} USD</p>
+    <p>Hesaplanan toplam {(rows.reduce((sum, row) => sum + row.micros, 0) / 1e6).toFixed(6)} USD</p>
     <button onClick={load}>Yenile</button>
     <p role="status">{status}</p>
     {rows.map(row => <article key={row.id}>
       <h3>{row.email}</h3>
-      <p>{row.jobs} istek · {row.inputs} giriş ve {row.outputs} çıkış tokenı</p>
+      <p>{row.jobs} istek · {row.inputs} giriş ({row.cached} önbellek) ve {row.outputs} çıkış tokenı</p>
       <p>{row.credits} kredi harcandı · {row.held} beklemede · {(row.micros / 1e6).toFixed(6)} USD</p>
-      <p>Sağlayıcı (test) · {(row.provider_total / 1e6).toFixed(6)} USD · İptal {(row.cancelled_cost / 1e6).toFixed(6)} USD · Hata {(row.failed_cost / 1e6).toFixed(6)} USD · Bedeli bilinmeyen {row.unreported}</p>
+      <p>Sağlayıcı · {(row.provider_total / 1e6).toFixed(6)} USD · İptal {(row.cancelled_cost / 1e6).toFixed(6)} USD · Hata {(row.failed_cost / 1e6).toFixed(6)} USD · Bedeli bilinmeyen {row.unreported}</p>
       <details><summary>Kredi limitleri (UTC)</summary>
         <form onSubmit={event => {
           event.preventDefault();
