@@ -109,6 +109,14 @@ class SaasTest {
             assertTrue(a.get("projects/" + id).isArray());
             b.login("other" + email);
             b.call("GET", "projects/" + id, "", 404);
+            b.call("GET","projects/" + id + "/archive","",404);
+            String editor = "projects/" + id + "/editor";
+            String update = json.writeValueAsString(Map.of("revision",0,"path","src/App.tsx","content","edited"));
+            b.call("PUT",editor,update,404);
+            a.call("PUT",editor,update,200);
+            a.call("PUT",editor,update,409);
+            a.call("GET","admin/finance","",403);
+            a.call("POST","payments/orders",json.writeValueAsString(Map.of("sku","START","requestId",UUID.randomUUID())),403);
             assertEquals(0, b.get("me").get("projects").size());
             assertEquals(1, b.get("me").get("history").size());
             a.call("POST", "logout", "", 204);
@@ -117,6 +125,7 @@ class SaasTest {
             a.token = a.get("csrf").get("token").asString();
             a.call("POST", "login", "email=" + email + "&password=" + password, 204);
             assertTrue(a.get("admin/usage").isArray());
+            assertTrue(a.get("admin/finance").has("estimatedTry"));
             assertTrue(a.get("admin/sales").get("orders").isArray());
             assertTrue(a.get("admin/stats").get("users").asLong() >= 2);
         }
