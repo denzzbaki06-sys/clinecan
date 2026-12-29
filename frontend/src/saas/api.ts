@@ -48,6 +48,7 @@ export type Job = {
   prompt: string;
   state: "QUEUED" | "RUNNING" | "COMPLETED" | "CANCELLED" | "FAILED";
   inputTokens: number;
+  cachedTokens: number; model: string; failureReason?: string;
   outputTokens: number;
   charged: number;
   reserved: number;

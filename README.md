@@ -1,4 +1,4 @@
-# Clinecan — Phase 3
+# Clinecan — Phase 4
 
 Sen söyle, Can kodlasın. ☕️
 
@@ -210,8 +210,8 @@ use and valid for 15 minutes. Retry mail after one minute if necessary.
   rejected. GET jobs lists the last 100 jobs. POST jobs/{id}/cancel releases
   queued or running work. Cancellation prevents publication and billing. A
   running provider call may still finish, with usage recorded for admins.
-- Each account starts with 10 non-monetary credits. Admission requires 3
-  available credits. The wallet lock protects admission, duplicate checks and
+- Each account starts with 10 non-monetary credits. Admission requires the selected model’s maximum
+  in available credits. The wallet lock protects admission, duplicate checks and
   UTC daily/monthly limits (10/100 by default). Active holds count toward
   the window in which the job was submitted. Admins can change caps via
   PUT admin/limits/{owner} with daily and monthly integers. Zero blocks new
@@ -241,7 +241,8 @@ test database per provider. Never reuse simulation wallets for live sales.
 
 ### Test modes
 
-- The default `mock` mode uses local test orders. Verify an email, open
+- Payments default to disabled. For loopback test orders set
+  `SPRING_PROFILES_ACTIVE=saas,local` and `SAAS_PAYMENTS_MODE=mock`. Verify an email, open
   **Kredi mağazası**, select a pack, then approve a simulated payment. There
   is no card form. The browser test covers this path.
 - To test hosted checkout, set `SAAS_PAYMENTS_MODE=iyzico-sandbox`,
@@ -288,5 +289,53 @@ test database per provider. Never reuse simulation wallets for live sales.
   Dispatch caps per account are 10/day and 100/month, including cancellations.
   Reported spend of 120000 daily or 1200000 monthly micro-USD also stops
   new starts. A separate global guard allows at most 1000/day and 10000/month.
-  Windows use UTC. These admission checks cannot constrain the final cost
-  of a request already in flight. No paid model is connected.
+  Windows use UTC.
+
+## Phase 4 · Cost controls and isolated staging
+
+The default provider simulates usage. GET /api/saas/models lists the available
+quotes. Send model ECONOMY or ADVANCED with a project request. Omitting model
+selects the legacy DEMO simulation. Keep the same model on retries.
+
+| Model snapshot | USD per million input / cached / output | Maximum output | Credit hold |
+|---|---|---:|---:|
+| [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) | 0.40 / 0.10 / 1.60 | 4096 | 3 |
+| [GPT-4.1](https://developers.openai.com/api/docs/models/gpt-4.1) | 2 / 0.50 / 8 | 2816 | 10 |
+
+The Responses adapter requires explicit openai mode and a backend-only
+saas.ai.key. Keep it disabled. Recheck ModelRate against standard pricing
+before any rollout. Preflight caps input at 8192 tokens. Reserve at full
+uncached rates, then subtract cached tokens from ordinary input and bill
+them at the cached rate. Round up to micro-USD and then to credits at
+4000 micro-USD per credit. UTC spend checks serialize on system_budget
+(default global USD 12/day and 120/month). Outstanding holds and unresolved
+bills consume headroom across windows even after wallet refunds. Investigate
+unknown charges against provider records before releasing capacity.
+Admin finance separates simulations and estimates gross margin using
+saas.finance.try-per-usd (illustrative 40), excluding fees, tax and unknowns.
+
+Pending sandbox orders with checkout tokens receive up to 24 scheduled
+verification attempts with backoff. Admins can recheck pending orders.
+Investigate missing tokens and inconclusive outcomes with the provider.
+
+Owners can edit existing files and download a ZIP. Preview runs on demand
+in a sandboxed browser frame for standalone HTML or the simulated App.tsx
+template. External dependencies and arbitrary build scripts are unsupported.
+Treat downloaded code as untrusted.
+
+### Private staging
+
+Set STAGE_SECRETS to an absolute directory outside the repository containing
+htpasswd (Nginx Basic Auth hashes), certificate.pem, tls.key and db-password
+(no trailing newline). Restrict permissions while allowing the corresponding
+container users to read their files. Use a dedicated test host and database.
+
+```sh
+docker compose -f staging/compose.yaml config -q
+docker compose -f staging/compose.yaml up --build
+```
+
+Access HTTPS on loopback port 8443 through a trusted tunnel. The local
+Mailpit inbox on port 8025 contains account links, so restrict host access.
+The API and PostgreSQL use an internal network. This stack runs simulated
+AI with checkout disabled and leaves the public Render Blueprint unchanged.

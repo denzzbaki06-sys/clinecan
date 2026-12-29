@@ -14,7 +14,15 @@ class GenerationWorker {
     private final GenerationQueue queue;
     private final GenerationProvider provider;
 
+    private final OpenAiResponses ai;
+
     GenerationWorker(GenerationQueue queue, GenerationProvider provider) {
+        this(queue,provider,null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    GenerationWorker(GenerationQueue queue, GenerationProvider provider, OpenAiResponses ai) {
+        this.ai = ai;
         this.queue = queue;
         this.provider = provider;
     }
@@ -26,11 +34,18 @@ class GenerationWorker {
         queue.claim().ifPresent(job -> {
             GenerationProvider.Result result;
             try {
-                result = provider.generate(job.prompt());
+                result = "OPENAI".equals(job.engine()) ? ai.generate(job.prompt(),job.model())
+                        : provider.generate(job.prompt(),job.model());
+            } catch (OpenAiResponses.InputRejected rejected) {
+                queue.fail(job.id(),"INPUT_LIMIT");
+                return;
+            } catch (OpenAiResponses.Timeout timeout) {
+                queue.fail(job.id(),"TIMEOUT");
+                return;
             } catch (GenerationProvider.BilledFailure failure) {
                 result = failure.usage;
             } catch (RuntimeException failure) {
-                queue.finish(job.id(), null);
+                queue.fail(job.id(),"COST_UNKNOWN");
                 return;
             }
             queue.finish(job.id(), result);

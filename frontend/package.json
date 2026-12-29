@@ -11,8 +11,10 @@
     "test": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
+    "preact": "^10.29.8",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "sucrase": "^3.35.1"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

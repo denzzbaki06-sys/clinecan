@@ -15,27 +15,35 @@ import tools.jackson.databind.ObjectMapper;
 @Profile("saas")
 @Transactional
 class GenerationQueue {
-    static final int HOLD = 3;
+    static final int HOLD = ModelRate.DEMO.hold();
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
     private final WalletLedger ledger;
 
-    GenerationQueue(JdbcTemplate db, ObjectMapper json, WalletLedger ledger) {
+    private final SpendGuard budget;
+    private final OpenAiResponses ai;
+
+    GenerationQueue(JdbcTemplate db, ObjectMapper json, WalletLedger ledger, SpendGuard budget, OpenAiResponses ai) {
+        this.budget = budget;
+        this.ai = ai;
         this.ledger = ledger;
         this.db = db;
         this.json = json;
     }
 
     record Job(UUID id, String prompt, String state, int reserved, int charged, int inputTokens,
-               int outputTokens, long costMicros, UUID projectId, Instant createdAt) {}
+               int outputTokens, long costMicros, UUID projectId, Instant createdAt, ModelRate model, String engine,
+               int cachedTokens, long maxMicros, Long providerMicros, String failureReason) {}
     record Limits(UUID owner, boolean verified, long daily, long monthly, long balance) {}
     record Usage(long daily, long monthly) {}
     private static final RowMapper<Job> JOB = (rs, i) -> new Job(
         rs.getObject("id", UUID.class), rs.getString("prompt"), rs.getString("state"),
         rs.getInt("reserved"), rs.getInt("charged"), rs.getInt("input_tokens"),
         rs.getInt("output_tokens"), rs.getLong("cost_micros"), rs.getObject("project_id", UUID.class),
-        rs.getTimestamp("created_at").toInstant());
+        rs.getTimestamp("created_at").toInstant(),
+        ModelRate.valueOf(rs.getString("model")), rs.getString("engine"),rs.getInt("cached_tokens"),
+        rs.getLong("max_micros"),rs.getObject("provider_micros",Long.class),rs.getString("failure_reason"));
 
     // All admissions for a user serialize here. Read quotas in a subsequent READ COMMITTED statement.
     private Limits lock(String email) {
@@ -60,25 +68,32 @@ class GenerationQueue {
     }
 
     public Job enqueue(String email, UUID request, String prompt) {
+        return enqueue(email,request,prompt,ModelRate.DEMO);
+    }
+
+    public Job enqueue(String email, UUID request, String prompt, ModelRate model) {
         Limits user = lock(email);
+        int hold = model.hold();
+        String engine = model != ModelRate.DEMO && ai.enabled() ? "OPENAI" : "SIMULATION";
         if (!user.verified) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var existing = db.query("select * from generation where owner=? and request_id=?", JOB, user.owner, request);
         if (!existing.isEmpty()) {
-            if (!existing.getFirst().prompt.equals(prompt)) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+            if (existing.getFirst().model != model || !existing.getFirst().prompt.equals(prompt)) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
             return existing.getFirst();
         }
         if (db.queryForObject("select exists(select 1 from project where owner=? and request_id=?)",
                 Boolean.class, user.owner, request)) throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (exhausted(user.owner)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         Usage spent = usage(user.owner);
-        if (spent.daily + HOLD > user.daily || spent.monthly + HOLD > user.monthly)
+        if (spent.daily + hold > user.daily || spent.monthly + hold > user.monthly)
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
-        if (user.balance < HOLD) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (!budget.permits(user.owner,model.maximum())) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        if (user.balance < hold) throw new ResponseStatusException(HttpStatus.CONFLICT);
         Job job = db.queryForObject("""
-            insert into generation(id,owner,request_id,prompt,state,reserved)
-            values (?,?,?,?,'QUEUED',?) returning *
-            """, JOB, UUID.randomUUID(), user.owner, request, prompt, HOLD);
-        entry(user.owner, job.id, "HOLD", -HOLD, null);
+            insert into generation(id,owner,request_id,prompt,state,reserved,model,engine,max_micros)
+            values (?,?,?,?,'QUEUED',?,?,?,?) returning *
+            """, JOB, UUID.randomUUID(), user.owner, request, prompt, hold,model.name(),engine,model.maximum());
+        entry(user.owner, job.id, "HOLD", -hold, null);
         return job;
     }
 
@@ -90,8 +105,6 @@ class GenerationQueue {
     private boolean exhausted(UUID owner) {
         return db.queryForObject("""
             select count(*) >= 100 or count(*) filter(where started_at >= date_trunc('day',now(),'UTC')) >= 10
-                or coalesce(sum(provider_micros),0) >= 1200000
-                or coalesce(sum(provider_micros) filter(where started_at >= date_trunc('day',now(),'UTC')),0) >= 120000
             from generation where owner=? and started_at >= date_trunc('month',now(),'UTC')
             """, Boolean.class, owner);
     }
@@ -108,12 +121,13 @@ class GenerationQueue {
             where g.id=? for update of w
             """, UUID.class, job.id);
         // Serialize the global dispatch check only until the claim commits, never during inference.
-        db.queryForList("select pg_advisory_xact_lock(347182, 3)");
+        boolean funded = budget.permits(owner,0);
         boolean globalCap = db.queryForObject("""
             select count(*) >= 10000 or count(*) filter(where started_at >= date_trunc('day',now(),'UTC')) >= 1000
             from generation where started_at >= date_trunc('month',now(),'UTC')
             """, Boolean.class);
-        if (globalCap || exhausted(owner)) {
+        if (!funded || globalCap || exhausted(owner) || (job.engine.equals("OPENAI") && !ai.enabled())) {
+            reason(job.id, "DISPATCH_BLOCKED");
             settle(job, null, "FAILED");
             return Optional.empty();
         }
@@ -141,6 +155,17 @@ class GenerationQueue {
         settle(job, null, "CANCELLED");
     }
 
+    private void reason(UUID id, String reason) {
+        db.update("update generation set failure_reason=? where id=? and state in ('QUEUED','RUNNING')",reason,id);
+    }
+
+    public void fail(UUID id, String code) {
+        reason(id,code);
+        finish(id,null);
+        if ("INPUT_LIMIT".equals(code))
+            db.update("update generation set provider_micros=0 where id=? and failure_reason='INPUT_LIMIT'",id);
+    }
+
     public void finish(UUID id, GenerationProvider.Result result) {
         Job job = db.queryForObject("select * from generation where id=? for update", JOB, id);
         if ("RUNNING".equals(job.state)) {
@@ -148,9 +173,9 @@ class GenerationQueue {
         } else if (result != null && Set.of("CANCELLED","FAILED").contains(job.state)) {
             // A late reply can incur provider cost, but never resurrect the job or debit the user.
             db.update("""
-                update generation set input_tokens=?,output_tokens=?,cost_micros=?,provider_micros=?
+                update generation set input_tokens=?,output_tokens=?,cost_micros=?,cached_tokens=?,provider_micros=?
                 where id=? and started_at is not null and provider_micros is null
-                """, result.input(), result.output(), result.micros(), result.providerMicros(), id);
+                """, result.input(), result.output(), result.micros(), result.cached(), result.providerMicros(), id);
         }
     }
 
@@ -158,7 +183,7 @@ class GenerationQueue {
         db.query("""
             select * from generation where state='RUNNING' and started_at < now()-interval '5 minutes'
             order by started_at for update skip locked limit 1
-            """, JOB).forEach(job -> settle(job, null, "FAILED"));
+            """, JOB).forEach(job -> { reason(job.id,"LEASE_TIMEOUT"); settle(job, null, "FAILED"); });
     }
 
     // The caller holds the job row. Only the winner of completion/cancellation releases the hold.
@@ -167,7 +192,9 @@ class GenerationQueue {
         entry(owner, job.id, "RELEASE", job.reserved, null);
         UUID project = null;
         int charge = 0;
-        if (result != null && result.response() != null && "COMPLETED".equals(result.response().status()) && result.credits() <= job.reserved) {
+        boolean priced = result != null && result.rate() == job.model && result.credits() <= job.reserved
+                && result.providerMicros() <= job.maxMicros;
+        if (priced && result.response() != null && "COMPLETED".equals(result.response().status())) {
             state = "COMPLETED";
             charge = result.credits();
             project = UUID.randomUUID();
@@ -176,18 +203,20 @@ class GenerationQueue {
                 select ?,owner,request_id,?,prompt,?,clock_timestamp() from generation where id=?
                 """, project, result.response().projectName(), json.writeValueAsString(result.response().files()), job.id);
             entry(owner, job.id, "PROJECT", -charge, project);
+        } else if (result != null) {
+            reason(job.id, priced ? "PROVIDER_FAILED" : "OUTSIDE_QUOTE");
         }
         db.update("""
             update generation set state=?,charged=?,project_id=?,input_tokens=?,output_tokens=?,
-              cost_micros=?,provider_micros=?,finished_at=clock_timestamp() where id=?
+              cost_micros=?,cached_tokens=?,provider_micros=?,finished_at=clock_timestamp() where id=?
             """, state, charge, project, result == null ? 0 : result.input(), result == null ? 0 : result.output(),
-            result == null ? 0 : result.micros(), result == null ? null : result.providerMicros(), job.id);
+            result == null ? 0 : result.micros(), result == null ? 0 : result.cached(), result == null ? null : result.providerMicros(), job.id);
     }
 
     public List<Map<String,Object>> report() {
         return db.queryForList("""
             select a.id, a.email, a.daily_limit, a.monthly_limit, count(g.id) jobs,
-                   coalesce(sum(g.input_tokens),0) inputs, coalesce(sum(g.output_tokens),0) outputs,
+                   coalesce(sum(g.cached_tokens),0) cached, coalesce(sum(g.input_tokens),0) inputs, coalesce(sum(g.output_tokens),0) outputs,
                    coalesce(sum(g.cost_micros),0) micros, coalesce(sum(g.charged),0) credits,
                    coalesce(sum(g.provider_micros),0) provider_total,
                    coalesce(sum(g.provider_micros) filter(where g.state='CANCELLED'),0) cancelled_cost,

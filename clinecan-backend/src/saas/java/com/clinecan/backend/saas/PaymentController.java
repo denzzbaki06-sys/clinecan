@@ -49,6 +49,9 @@ class PaymentController {
     @GetMapping("/admin/sales")
     Map<String,Object> sales() { return store.sales(); }
 
+    @PostMapping("/admin/sales/{id}/check")
+    void check(@PathVariable UUID id) { store.adminCheck(id); }
+
     @PostMapping("/admin/sales/{id}/refund")
     void refund(Principal user, @PathVariable UUID id) { store.refund(user.getName(), id); }
 

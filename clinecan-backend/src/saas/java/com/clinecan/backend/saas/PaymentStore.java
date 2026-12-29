@@ -52,6 +52,7 @@ class PaymentStore {
     }
 
     Session create(String email, String sku, UUID request) {
+        if ("DISABLED".equals(provider.name())) throw new ResponseStatusException(FORBIDDEN);
         UUID owner = user(email);
         UUID id = UUID.randomUUID();
         Order order = tx.execute(status -> {
@@ -94,6 +95,24 @@ class PaymentStore {
 
     void confirm(String email, UUID id) {
         settle(find("id=? and owner=? and provider=?", id, user(email), provider.name()), null);
+    }
+
+    // A short lease prevents replicas from repeatedly fetching the same pending checkout.
+    void reconcileNext() {
+        if (!"IYZICO_SANDBOX".equals(provider.name())) return;
+        var due = db.query("""
+            update payment_order set checks=checks+1,
+                next_check=clock_timestamp()+least(checks+1,12)*interval '5 minutes'
+            where id=(select id from payment_order where state='PENDING' and provider=?
+                and checkout_token is not null and next_check<=now() and checks<24
+                order by next_check for update skip locked limit 1) returning *
+            """,ORDER,provider.name());
+        if (!due.isEmpty()) settle(due.getFirst(),null);
+    }
+
+    void adminCheck(UUID id) {
+        if (!"IYZICO_SANDBOX".equals(provider.name())) throw new ResponseStatusException(FORBIDDEN);
+        settle(find("id=? and provider=?",id,provider.name()),null);
     }
 
     void callback(String token) {
@@ -189,7 +208,7 @@ class PaymentStore {
                 coalesce(sum(price_kurus) filter(where state in ('PAID','REFUND_PENDING')),0) net
             from payment_order group by provider order by provider
             """), "orders", db.queryForList("""
-            select o.id,a.email,o.sku,o.credits,o.price_kurus,o.provider,o.state,o.created_at,o.payment_id
+            select o.id,a.email,o.sku,o.credits,o.price_kurus,o.provider,o.state,o.created_at,o.payment_id,o.checks,o.next_check
             from payment_order o join account a on a.id=o.owner order by o.created_at desc
             """));
     }

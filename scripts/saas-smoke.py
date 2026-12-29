@@ -1,8 +1,10 @@
 """Exercise the opt-in frontend against a disposable local SaaS database."""
+import os
 from email import message_from_bytes, policy
 from queue import Queue
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
+from zipfile import ZipFile
 from secrets import token_urlsafe
 from shutil import which
 from playwright.sync_api import sync_playwright, expect
@@ -55,16 +57,30 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     page.get_by_text("Proje oluştur", exact=True).click()
     expect(page.get_by_role("heading", name="9 kredi")).to_be_visible()
     page.locator("button[aria-expanded]").first.click()
-    expect(page.locator("summary").first).to_be_visible()
+    editor = page.get_by_label("Dosya içeriği")
+    expect(editor).to_be_visible()
+    page.locator(".editor select").select_option(label="src/App.tsx")
+    editor.fill("export default function App() { return <h1>Editor test</h1> }")
+    page.get_by_text("Dosyayı kaydet").click()
+    expect(page.get_by_text("Kaydedildi.", exact=True)).to_be_visible()
+    page.get_by_text("Önizle", exact=True).click()
+    expect(page.frame_locator("iframe").get_by_text("Editor test")).to_be_visible()
+    assert page.locator("iframe").get_attribute("sandbox") == "allow-scripts"
+    with page.expect_download() as result:
+        page.get_by_text("ZIP indir").click()
+    with ZipFile(result.value.path()) as archive:
+        assert b"Editor test" in archive.read("src/App.tsx")
     page.reload()
     expect(page.get_by_text("Projelerim (1)")).to_be_visible()
     page.get_by_text("Kredi mağazası").click()
-    page.get_by_text("Başlangıç seç").click()
-    page.get_by_text("Test ödemesini onayla").click()
-    expect(page.get_by_role("heading", name="29 kredi", exact=True)).to_be_visible()
-    expect(page.get_by_text("Ödendi", exact=True)).to_be_visible()
-    page.get_by_text("Çalışma alanı", exact=True).click()
-    expect(page.get_by_text("Kredi paketi", exact=False).first).to_be_visible()
+    if os.getenv("SAAS_PAYMENTS_MODE") == "mock":
+        page.get_by_text("Başlangıç seç").click()
+        page.get_by_text("Test ödemesini onayla").click()
+        expect(page.get_by_role("heading", name="29 kredi", exact=True)).to_be_visible()
+        expect(page.get_by_text("Ödendi", exact=True)).to_be_visible()
+    else:
+        expect(page.get_by_text("Ödemeler kapalı.")).to_be_visible()
+        expect(page.get_by_text("Test ödemesini onayla")).to_have_count(0)
     page.get_by_text("Çıkış yap").click()
     expect(page.get_by_role("button", name="Giriş yap")).to_be_visible()
     page.get_by_text("Şifremi unuttum").click()

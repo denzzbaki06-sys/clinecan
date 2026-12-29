@@ -1,0 +1,65 @@
+name: clinecan-staging
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: stage
+      POSTGRES_USER: stage
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-password
+    secrets: [db-password]
+    volumes: [stage-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "stage", "-d", "stage"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks: [private]
+  mailbox:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8025:8025"]
+    networks: [private, edge]
+  api:
+    build:
+      context: ../clinecan-backend
+      dockerfile: Dockerfile.staging
+    environment:
+      SPRING_PROFILES_ACTIVE: saas,staging
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/stage
+      SPRING_DATASOURCE_USERNAME: stage
+      SPRING_MAIL_HOST: mailbox
+      SERVER_ADDRESS: 0.0.0.0
+      SAAS_AI_MODE: simulation
+      SAAS_PAYMENTS_MODE: disabled
+    secrets:
+      - source: db-password
+        target: spring.datasource.password
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [private]
+  gateway:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.staging
+    ports: ["127.0.0.1:8443:443"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    secrets: [htpasswd, certificate, tls-key]
+    depends_on: [api]
+    networks: [private, edge]
+networks:
+  private:
+    internal: true
+  edge: {}
+volumes:
+  stage-data: {}
+secrets:
+  db-password:
+    file: ${STAGE_SECRETS:?Set STAGE_SECRETS}/db-password
+  htpasswd:
+    file: ${STAGE_SECRETS:?Set STAGE_SECRETS}/htpasswd
+  certificate:
+    file: ${STAGE_SECRETS:?Set STAGE_SECRETS}/certificate.pem
+  tls-key:
+    file: ${STAGE_SECRETS:?Set STAGE_SECRETS}/tls.key

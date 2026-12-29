@@ -12,8 +12,8 @@ import org.springframework.transaction.support.*;
 import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 
-@ActiveProfiles("saas")
-@SpringBootTest(properties="saas.worker=false")
+@ActiveProfiles({"saas","local"})
+@SpringBootTest(properties={"saas.worker=false","saas.payments.mode=mock"})
 class PaymentsTest {
     @Autowired PaymentStore store;
     @Autowired Workspace workspace;
@@ -130,6 +130,94 @@ class PaymentsTest {
         var usage = queue.report().stream().filter(row -> email.equals(row.get("email"))).findFirst().orElseThrow();
         assertEquals(500,((Number)usage.get("cancelled_cost")).longValue());
         assertEquals(500,((Number)usage.get("failed_cost")).longValue());
+        assertEquals(10,workspace.dashboard(email).balance());
+    }
+
+    @Test void pendingCheckoutReconcilesOnlyAfterProviderConfirmation() {
+        AtomicInteger checks = new AtomicInteger();
+        var gateway = new MockPayments() {
+            public String name() { return "IYZICO_SANDBOX"; }
+            public String verify(Order order) {
+                assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+                if (checks.incrementAndGet()==1) throw new IllegalStateException();
+                return order.id().toString();
+            }
+        };
+        var payments = new PaymentStore(db,tx,gateway,ledger);
+        UUID id = payments.create(email,"START",UUID.randomUUID()).id();
+        payments.reconcileNext();
+        assertEquals(0,checks.get());
+        db.update("update payment_order set next_check=now() where id=?",id);
+        assertThrows(ResponseStatusException.class,payments::reconcileNext);
+        assertEquals(10,workspace.dashboard(email).balance());
+        db.update("update payment_order set next_check=now() where id=?",id);
+        payments.reconcileNext();
+        payments.reconcileNext();
+        assertEquals(2,checks.get());
+        assertEquals(30,workspace.dashboard(email).balance());
+    }
+
+    @Test void timeoutRetainsMaximumExposureUntilLateBill() {
+        db.update("update account set daily_micros=? where email=?",ModelRate.ECONOMY.maximum(),email);
+        var job = queue.enqueue(email,UUID.randomUUID(),"test",ModelRate.ECONOMY);
+        queue.claim();
+        queue.fail(job.id(),"TIMEOUT");
+        assertEquals(10,workspace.dashboard(email).balance());
+        assertEquals("TIMEOUT",queue.list(email).getFirst().failureReason());
+        assertThrows(ResponseStatusException.class, () -> queue.enqueue(email,UUID.randomUUID(),"again",ModelRate.ECONOMY));
+        queue.finish(job.id(),new GenerationProvider.Result(null,0,0,0,0,ModelRate.ECONOMY));
+        var next = queue.enqueue(email,UUID.randomUUID(),"retry",ModelRate.ECONOMY);
+        queue.cancel(email,next.id());
+    }
+
+    @Test void systemReservationSerializesDifferentOwners() throws Exception {
+        db.update("update account set verified=true where email=?",other);
+        long prior = db.queryForObject("select daily_micros from system_budget",Long.class);
+        long exposure = db.queryForObject("""
+            select coalesce(sum(coalesce(provider_micros,max_micros)),0) from generation
+            where started_at>=date_trunc('day',now(),'UTC') or
+              (provider_micros is null and (started_at is not null or state='QUEUED'))
+            """,Long.class);
+        db.update("update system_budget set daily_micros=?",exposure+ModelRate.ECONOMY.maximum());
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var successes = new AtomicInteger();
+            List<Callable<Void>> calls = new ArrayList<>();
+            for (String actor : List.of(email,other)) calls.add(() -> {
+                try {
+                    queue.enqueue(actor,UUID.randomUUID(),"test",ModelRate.ECONOMY);
+                    successes.incrementAndGet();
+                } catch (ResponseStatusException ex) { assertEquals(429,ex.getStatusCode().value()); }
+                return null;
+            });
+            for (var f : pool.invokeAll(calls)) f.get();
+            assertEquals(1,successes.get());
+        } finally {
+            db.update("update system_budget set daily_micros=?",prior);
+            for (String actor : List.of(email,other))
+                for (var job : queue.list(actor)) queue.cancel(actor,job.id());
+        }
+    }
+
+    @Test void advancedQuoteAndLateUsageSettleOnlyOnce() {
+        var job = queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ADVANCED);
+        assertEquals(38912,job.maxMicros());
+        assertEquals(10,job.reserved());
+        assertEquals(0,workspace.dashboard(email).balance());
+        queue.claim();
+        var result = new GenerationProvider.Result(provider.generate("app").response(),3000,1000,11000,2000,ModelRate.ADVANCED);
+        queue.finish(job.id(),result);
+        queue.finish(job.id(),result);
+        var done = queue.list(email).getFirst();
+        assertEquals(2000,done.cachedTokens());
+        assertEquals(3,done.charged());
+        assertEquals(7,workspace.dashboard(email).balance());
+    }
+
+    @Test void monthlyProviderCapPreventsDispatchBeforeReservation() {
+        db.update("update account set monthly_micros=? where email=?",ModelRate.ADVANCED.maximum()-1,email);
+        assertEquals(429,assertThrows(ResponseStatusException.class,
+                () -> queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ADVANCED)).getStatusCode().value());
+        assertTrue(queue.list(email).isEmpty());
         assertEquals(10,workspace.dashboard(email).balance());
     }
 }

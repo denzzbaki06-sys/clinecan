@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type Account, type Project } from "./api";
-import type { GeneratedFile } from "../types/agent";
+import Editor, { type Document } from "./Editor";
+import Finance from "./Finance";
 import "./dashboard.css";
 import Store, { SalesReport } from "./Store";
 import UsageReport from "./Usage";
@@ -27,7 +28,13 @@ export default function Dashboard() {
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [requestId, setRequestId] = useState("");
-  const [files, setFiles] = useState<GeneratedFile[]>([]);
+  const [doc, setDoc] = useState<Document>();
+  const [models,setModels] = useState<{engine:string; options:{tier:string; model:string; credits:number}[]}>();
+  const [tier,setTier] = useState("ECONOMY");
+  const option = models?.options.find(model => model.tier === tier);
+  useEffect(() => {
+    if (account?.email) api<NonNullable<typeof models>>("models").then(setModels).catch(() => setError("Modeller yüklenemedi."));
+  },[account?.email]);
   const [selected, setSelected] = useState("");
 
   useEffect(() => {
@@ -59,7 +66,7 @@ export default function Dashboard() {
     setTab("home");
     setSent(false);
     setAccount(null);
-    setFiles([]);
+    setDoc(undefined);
     setPrompt("");
     setRequestId("");
     setSelected("");
@@ -91,14 +98,14 @@ export default function Dashboard() {
   }
 
   async function open(project: Project) {
-    setFiles(await api<GeneratedFile[]>("projects/" + project.id));
+    setDoc(await api<Document>("projects/" + project.id + "/editor"));
     setSelected(project.id);
   }
 
   async function generate() {
     const key = requestId || crypto.randomUUID();
     setRequestId(key);
-    await api("projects", { requestId: key, prompt });
+    await api("projects", { requestId: key, prompt, model: tier });
     setAccount(await api<Account>("me"));
     setPrompt("");
     setRequestId("");
@@ -145,7 +152,7 @@ export default function Dashboard() {
       {tab === "store" ? <>
         <h2>{account.balance} kredi</h2>
         <Store verified={account.verified} refresh={async () => setAccount(await api<Account>("me"))} />
-      </> : tab === "sales" && account.role === "ADMIN" ? <SalesReport /> : <>
+      </> : tab === "sales" && account.role === "ADMIN" ? <><Finance /><SalesReport /></> : <>
       {account.role === "ADMIN" && <UsageReport />}
       {!account.verified && <section>
         <h2>E-posta doğrulama</h2>
@@ -170,24 +177,32 @@ export default function Dashboard() {
         <div>
           <section>
             <h2>Yeni proje</h2>
-            <p>Simülasyon · {account.reserve} kredi ayrılır. Başarıda yalnızca kullanılan tokenlar için 1–{account.reserve} kredi kesilir.</p>
+            <label>Model
+              <select value={tier} disabled={busy} onChange={e => { setTier(e.target.value); setRequestId(""); }}>
+                {models?.options.map(m => <option key={m.tier} value={m.tier}>
+                  {m.tier === "ECONOMY" ? "Ekonomik" : "Gelişmiş"} · {m.model}
+                </option>)}
+              </select>
+            </label>
+            <p>{models?.engine === "OPENAI" ? "OpenAI" : "Simülasyon"} · En fazla {option?.credits} kredi ayrılır. Kullanılmayan kısım iade edilir.</p>
             <textarea aria-label="Proje fikri" placeholder="Örneğin bir görev takip uygulaması"
               disabled={busy} maxLength={10000} value={prompt} onChange={e => {
                 setPrompt(e.target.value);
                 setRequestId("");
               }} />
-            <button className="accent" disabled={busy || !account.verified || !prompt.trim() || account.balance < account.reserve}
+            <button className="accent" disabled={busy || !account.verified || !prompt.trim() || (!option || account.balance < option.credits)}
               onClick={() => run(generate)}>Proje oluştur</button>
-            {account.balance < account.reserve && <p>Rezervasyon için yeterli kredi yok.</p>}
+            {option && account.balance < option.credits && <p>Rezervasyon için yeterli kredi yok.</p>}
             {account.jobs.slice(0, 10).map(job => <article key={job.id}>
-              <b>{states[job.state]}</b>
+              <b>{states[job.state]}</b> · {job.model}
+              {job.failureReason && <p>{job.failureReason}</p>}
               <p>{job.prompt}</p>
               {job.state === "QUEUED" || job.state === "RUNNING" ?
                 <button disabled={busy} onClick={() => run(async () => {
                   await api("jobs/" + job.id + "/cancel", {});
                   setAccount(await api<Account>("me"));
                 })}>İptal et · {job.reserved} kredi</button>
-                : <p>{job.inputTokens} giriş · {job.outputTokens} çıkış tokenı · {job.charged} kredi</p>}
+                : <p>{job.inputTokens} giriş ({job.cachedTokens} önbellek) · {job.outputTokens} çıkış tokenı · {job.charged} kredi</p>}
             </article>)}
           </section>
           <section>
@@ -199,9 +214,7 @@ export default function Dashboard() {
                 {project.name} · {date(project.createdAt)}
               </button>
               <p>{project.prompt}</p>
-              {selected === project.id && files.map(file => <details key={file.path}>
-                <summary>{file.path}</summary><pre>{file.content}</pre>
-              </details>)}
+              {selected === project.id && doc && <Editor key={project.id} id={project.id} initial={doc} />}
             </article>)}
           </section>
         </div>

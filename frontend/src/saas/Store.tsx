@@ -8,13 +8,13 @@ type Order = Omit<Pack, "title"> & {
 };
 type Session = { id: string; state: string; provider: string; url?: string };
 type Total = { provider: string; sales: number; gross: number; net: number; refunded: number; disputes: number };
-type Sales = { totals: Total[]; orders: (Order & { email: string; payment_id?: string })[] };
+type Sales = { totals: Total[]; orders: (Order & { email: string; payment_id?: string; checks: number; next_check: string })[] };
 const labels: Record<string,string> = {
   CREATING: "Hazırlanıyor", PENDING: "Ödeme bekleniyor", PAID: "Ödendi", FAILED: "Başarısız",
   REFUNDED: "İade edildi", CHARGEBACK: "Ters ibraz", REFUND_PENDING: "İade doğrulanıyor",
 };
 const money = (kurus: number) => (kurus / 100).toLocaleString("tr-TR", {style:"currency", currency:"TRY"});
-const provider = (name: string) => name === "MOCK" ? "Simülasyon" : "iyzico sandbox";
+const provider = (name: string) => name === "DISABLED" ? "Kapalı" : name === "MOCK" ? "Simülasyon" : "iyzico sandbox";
 
 export default function Store({ verified, refresh }: { verified: boolean; refresh: () => Promise<void> }) {
   const [catalog, setCatalog] = useState<Catalog>();
@@ -59,7 +59,7 @@ export default function Store({ verified, refresh }: { verified: boolean; refres
       <h2>Kredi paketleri</h2>
       <p>Gerçek tahsilat yapılmaz. Krediler yalnızca bu prototipte geçerlidir.</p>
       {!verified && <p>Satın almak için önce hesabındaki e-posta adresini doğrula.</p>}
-      <div className="packs">{catalog?.packs.map(pack => <article key={pack.sku}>
+      <div className="packs">{catalog?.provider === "DISABLED" ? <p>Ödemeler kapalı.</p> : catalog?.packs.map(pack => <article key={pack.sku}>
         <small>{pack.title}</small>
         <h2>{pack.credits} kredi</h2>
         <p>{money(pack.price_kurus)}</p>
@@ -86,7 +86,7 @@ export default function Store({ verified, refresh }: { verified: boolean; refres
       {orders.map(row => <article key={row.id}>
         <b>{labels[row.state]}</b> · {row.credits} kredi · {money(row.price_kurus)}
         <p>{new Date(row.created_at).toLocaleString("tr-TR")} · {provider(row.provider)} · {row.id}</p>
-        {row.state === "PENDING" && <button disabled={busy} onClick={() => checkout(row.id)}>
+        {catalog?.provider === row.provider && row.state === "PENDING" && <button disabled={busy} onClick={() => checkout(row.id)}>
           {row.provider === "MOCK" ? "Test ödemesini tamamla" : "Ödemeyi kontrol et"}
         </button>}
       </article>)}
@@ -102,7 +102,7 @@ export function SalesReport() {
     api<Sales>("admin/sales").then(setReport).catch(() => setMessage("Rapor alınamadı."));
   }, []);
   async function change(id: string, action: string, reference?: string) {
-    if (!window.confirm("Sipariş durumunu ve kullanıcının test bakiyesini güncellemek istiyor musun?")) return;
+    if (action !== "check" && !window.confirm("Sipariş durumunu ve kullanıcının test bakiyesini güncellemek istiyor musun?")) return;
     setBusy(true);
     try {
       await api("admin/sales/" + id + "/" + action, {reference});
@@ -127,6 +127,11 @@ export function SalesReport() {
     {report?.orders.map(row => <article key={row.id}>
       <b>{row.email}</b> · {money(row.price_kurus)} · {labels[row.state]}
       <p>{provider(row.provider)} · {row.id} · {row.payment_id}</p>
+      {row.state === "PENDING" && row.provider === "IYZICO_SANDBOX" && <>
+        <p>{row.checks} doğrulama denemesi · {row.checks >= 24 ? "Manuel kontrol gerekli" :
+          "Sonraki kontrol " + new Date(row.next_check).toLocaleString("tr-TR")}</p>
+        <button disabled={busy} onClick={() => change(row.id,"check")}>Sağlayıcıdan doğrula</button>
+      </>}
       {row.state === "PAID" && <button disabled={busy} onClick={() => change(row.id,"refund")}>Tam iade</button>}
       {["PAID","REFUND_PENDING"].includes(row.state) && <details>
         <summary>{row.state === "PAID" ? "Ters ibraz kaydet" : "Sağlayıcıda doğrulanmış iadeyi kaydet"}</summary>
