@@ -86,6 +86,10 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
         assert b"Editor test" in archive.read("src/App.tsx")
     page.get_by_text("Önizlemeyi kapat").click()
     page.get_by_text("Proje sohbeti",exact=False).click()
+    page.locator('input[type="file"]').set_input_files({
+        "name":"sample.png", "mimeType":"image/png", "buffer":page.locator("header").screenshot()
+    })
+    expect(page.get_by_text("Referanstan düzen oluştur")).to_be_visible()
     page.get_by_label("Komut").fill("başlık: Atlas")
     page.get_by_text("Uygula",exact=True).click()
     expect(editor).to_have_value("export default function App() { return <h1>Atlas</h1> }")

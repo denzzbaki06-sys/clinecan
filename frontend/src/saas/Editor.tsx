@@ -38,7 +38,15 @@ async function preview(files: GeneratedFile[]) {
 
 export default function Editor({id, initial}: {id: string; initial: Document}) {
   const [doc, setDoc] = useState(initial);
-  const [path, setPath] = useState(initial.files[0].path);
+  const [path, setPath] = useState(()=>{
+    try {
+      const last=sessionStorage.getItem("editor:"+id);
+      return initial.files.find(f=>f.path===last)?.path??initial.files[0].path;
+    } catch {return initial.files[0].path;}
+  });
+  useEffect(()=>{
+    try {sessionStorage.setItem("editor:"+id,path);} catch { /* Storage may be disabled. */ }
+  },[id,path]);
   const saved = doc.files.find(f => f.path === path)!;
   const [content, setContent] = useState(saved.content);
   const [frame, setFrame] = useState("");
@@ -112,7 +120,24 @@ export default function Editor({id, initial}: {id: string; initial: Document}) {
     } catch {setMessage(t("Komut uygulanamadı. Hedef dosyayı veya sözdizimini kontrol et.","Check the target file or syntax."));}
   }
 
-  const missing=content.split("{").length-content.split("}").length;
+  const [diagnostic,diagnose]=useState<{source:string; fix?:string}>();
+  useEffect(()=>{
+    let active=true;
+    const timer=setTimeout(async()=>{
+      if(!/\.(tsx?|jsx?|mjs)$/.test(path)) return;
+      const {transform}=await import("sucrase");
+      const valid=(source:string)=>{
+        try {transform(source,{transforms:["typescript","jsx"]});return true;}
+        catch {return false;}
+      };
+      if(active&&!valid(content)) {
+        const fix=["}",")","]",";}","</div>","</main>"].find(end=>valid(content+end));
+        diagnose({source:content,fix});
+      }
+    },450);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[path,content]);
+  const error=diagnostic?.source===content && /\.(tsx?|jsx?|mjs)$/.test(path) ? diagnostic : undefined;
   return <div className="editor">
     <label>{t("Dosya","File")}
       <select disabled={locked} value={path} onChange={e=>choose(doc.files.find(f=>f.path===e.target.value)!)}>
@@ -121,8 +146,9 @@ export default function Editor({id, initial}: {id: string; initial: Document}) {
     </label>
     <textarea aria-label={t("Dosya içeriği","File contents")} spellCheck={false} maxLength={250000} disabled={busy}
       value={content} onChange={e=>{setContent(e.target.value); setMessage("");setFailed(false);}} />
-    {missing===1 && /\.(css|js|tsx|mjs)$/.test(path) && <button disabled={busy} onClick={()=>{setContent(content+"\n}");setFailed(false);}}>
-      {t("Eksik olabilir · } ekle","Possible missing brace · add }")}</button>}
+    {error && <p role="alert">{t("Sözdizimi hatası.","Syntax error.")}
+      {error.fix && <button disabled={busy} onClick={()=>{setContent(content+error.fix);setFailed(false);}}>
+        {t("Simülasyon · Onar","Simulation · Repair")} {error.fix}</button>}</p>}
     <div className="store-tabs">
       <button disabled={!dirty || busy} onClick={save}>{t("Dosyayı kaydet","Save file")}</button>
       {dirty && <button disabled={busy} onClick={()=>choose(saved)}>{t("Geri al","Undo")}</button>}
@@ -153,6 +179,7 @@ export default function Editor({id, initial}: {id: string; initial: Document}) {
       {image && <div className="store-tabs">
         <img width="72" src={image.data} alt="PNG"/>
         <button disabled={locked} onClick={()=>apply(t("Görsel ekle","Add image"),image.data)}>{t("Görsel ekle","Add image")}</button>
+        <button disabled={locked} onClick={()=>apply(image.color+" layout")}>{t("Referanstan düzen oluştur","Generate layout from reference")}</button>
         <button disabled={locked} onClick={()=>apply(image.color)}>{t("Rengi uygula","Use color")} {image.color}</button>
       </div>}
     </details>

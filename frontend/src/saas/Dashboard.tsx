@@ -219,6 +219,9 @@ export default function Dashboard() {
             {option && account.balance < option.credits && <p>Rezervasyon için yeterli kredi yok.</p>}
             {account.jobs.slice(0, 10).map(job => <article key={job.id}>
               <b>{states[job.state]}</b> · {job.model}
+              {(job.state==="QUEUED"||job.state==="RUNNING") && <p aria-live="polite">
+                <progress aria-label="Üretim aşaması" max={3} value={job.state==="QUEUED"?1:2}/> {job.state==="QUEUED"?"1/3 · Kredi ayrıldı":"2/3 · Dosyalar hazırlanıyor"} → 3/3 · Kayıt
+              </p>}
               {job.failureReason && <p>{failureText[job.failureReason] ?? "Üretim tamamlanamadı. Kredi hareketlerini kontrol et."}</p>}
               <p>{job.prompt}</p>
               {["FAILED","CANCELLED"].includes(job.state) && <button disabled={busy} onClick={()=>{

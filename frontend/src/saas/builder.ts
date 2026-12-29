@@ -22,7 +22,13 @@ export function revise(files: GeneratedFile[], request: string, image?: string) 
     (/mavi|blue/.test(cmd)?"#315ba3":/yeşil|green/.test(cmd)?"#157557":/koyu|dark/.test(cmd)?"#20252d":"");
   const label=request.replace(/^(başlık|title|ekle|add|section|bölüm)\s*:?\s*/i,"")
     .replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll("{","&#123;").replaceAll("}","&#125;");
-  if (color && !image) modify(css,text=>text+"\nbody,main{background:"+color+";color:white}\n");
+  if (color && !image) {
+    const luminance=[1,3,5].reduce((sum,i,k)=>sum+parseInt(color.slice(i,i+2),16)*[.299,.587,.114][k],0);
+    const ink=luminance>145?"#20252d":"white";
+    const layout=cmd.endsWith(" layout")?
+      "main{max-width:68rem;margin:auto;padding:5vw}main>section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr));gap:1rem}article{background:white;color:#20252d;border-radius:1rem;padding:1.5rem}":"";
+    modify(css,text=>text+"\nbody,main{background:"+color+";color:"+ink+"}"+layout+"\n");
+  }
   else if (/^(başlık|title)/.test(cmd)) modify(path,text=>text.replace(/(<h1\b[^>]*>)[\s\S]*?<\/h1>/i,(_,tag)=>tag+label+"</h1>"));
   else {
     const block=image ? '<img alt="Reference" width="100%" src="'+image+'" />' :
@@ -73,6 +79,7 @@ export async function raster(file:File) {
   bitmap.close();
   const data=canvas.toDataURL("image/jpeg",0.76);
   if(data.length>180000) throw Error();
+  ctx.drawImage(canvas,0,0,1,1);
   const rgb=ctx.getImageData(0,0,1,1).data.slice(0,3);
   return {data,color:"#"+Array.from(rgb,n=>n.toString(16).padStart(2,"0")).join("")};
 }
