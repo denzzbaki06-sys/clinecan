@@ -18,7 +18,10 @@ public class Workspace {
     private final PasswordEncoder passwords;
     private final GenerationQueue queue;
 
-    Workspace(EntityManager db, PasswordEncoder passwords, GenerationQueue queue) {
+    private final BetaInvites invites;
+
+    Workspace(EntityManager db, PasswordEncoder passwords, GenerationQueue queue, BetaInvites invites) {
+        this.invites = invites;
         this.queue = queue;
         this.db = db;
         this.passwords = passwords;
@@ -29,6 +32,11 @@ public class Workspace {
     }
 
     public void register(String email, String name, String password) {
+        register(email, name, password, null);
+    }
+
+    public void register(String email, String name, String password, String invitation) {
+        invites.consume(email, invitation);
         Account user = new Account(normalize(email), name.strip(), passwords.encode(password));
         db.persist(user);
         CreditWallet wallet = new CreditWallet(user.id, GIFT);

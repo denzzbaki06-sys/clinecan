@@ -95,12 +95,12 @@ class GenerationQueue {
         Usage spent = usage(user.owner);
         if (spent.daily + hold > user.daily || spent.monthly + hold > user.monthly)
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
-        if (!budget.permits(user.owner,maximum)) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        if (!budget.permits(user.owner,model.maximum())) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         if (user.balance < hold) throw new ResponseStatusException(HttpStatus.CONFLICT);
         Job job = db.queryForObject("""
-            insert into generation(id,owner,request_id,prompt,state,reserved,model,engine,max_micros,uncached,cached,emitted)
-            values (?,?,?,?,'QUEUED',?,?,?,?,?,?,?) returning *
-            """, JOB, UUID.randomUUID(), user.owner, request, prompt, hold,model.name(),engine,maximum,price.uncached(),price.cached(),price.emitted());
+            insert into generation(id,owner,request_id,prompt,state,reserved,model,engine,max_micros,provider_max,uncached,cached,emitted)
+            values (?,?,?,?,'QUEUED',?,?,?,?,?,?,?,?) returning *
+            """, JOB, UUID.randomUUID(), user.owner, request, prompt, hold,model.name(),engine,maximum,model.maximum(),price.uncached(),price.cached(),price.emitted());
         entry(user.owner, job.id, "HOLD", -hold, null);
         return job;
     }
@@ -130,6 +130,7 @@ class GenerationQueue {
             """, UUID.class, job.id);
         // Serialize the global dispatch check only until the claim commits, never during inference.
         boolean funded = budget.permits(owner,0);
+        if (job.engine.equals("OPENAI") && !budget.betaAllows(job.model.maximum())) funded = false;
         boolean globalCap = db.queryForObject("""
             select count(*) >= 10000 or count(*) filter(where started_at >= date_trunc('day',now(),'UTC')) >= 1000
             from generation where started_at >= date_trunc('month',now(),'UTC')
@@ -174,12 +175,14 @@ class GenerationQueue {
             db.update("update generation set provider_micros=0 where id=? and failure_reason='INPUT_LIMIT'",id);
     }
 
+    private long customerCost(Job job, GenerationProvider.Result result) {
+        if (result == null) return 0;
+        if (job.model == ModelRate.DEMO) return result.micros();
+        return job.price.cost(result.input(), result.cached(), result.output());
+    }
+
     public void finish(UUID id, GenerationProvider.Result result) {
         Job job = db.queryForObject("select * from generation where id=? for update", JOB, id);
-        if (result!=null && job.model!=ModelRate.DEMO && job.price.uncached()>0) {
-            long cost=job.price.cost(result.input(),result.cached(),result.output());
-            result=new GenerationProvider.Result(result.response(),result.input(),result.output(),cost,result.cached(),result.rate());
-        }
         if ("RUNNING".equals(job.state)) {
             settle(job, result, "FAILED");
         } else if (result != null && Set.of("CANCELLED","FAILED").contains(job.state)) {
@@ -187,7 +190,7 @@ class GenerationQueue {
             db.update("""
                 update generation set input_tokens=?,output_tokens=?,cost_micros=?,cached_tokens=?,provider_micros=?
                 where id=? and started_at is not null and provider_micros is null
-                """, result.input(), result.output(), result.providerMicros(), result.cached(), result.providerMicros(), id);
+                """, result.input(), result.output(), customerCost(job, result), result.cached(), result.providerMicros(), id);
         }
     }
 
@@ -204,11 +207,11 @@ class GenerationQueue {
         entry(owner, job.id, "RELEASE", job.reserved, null);
         UUID project = null;
         int charge = 0;
-        boolean priced = result != null && result.rate() == job.model && ModelRate.credits(result.rate()==ModelRate.DEMO ? result.micros() : result.providerMicros()) <= job.reserved
-                && result.providerMicros() <= job.maxMicros;
+        boolean priced = result != null && result.rate() == job.model && ModelRate.credits(customerCost(job, result)) <= job.reserved
+                && customerCost(job, result) <= job.maxMicros && result.providerMicros() <= job.maxMicros;
         if (priced && result.response() != null && "COMPLETED".equals(result.response().status())) {
             state = "COMPLETED";
-            charge = ModelRate.credits(result.rate()==ModelRate.DEMO ? result.micros() : result.providerMicros());
+            charge = ModelRate.credits(customerCost(job, result));
             project = UUID.randomUUID();
             db.update("""
                 insert into project(id,owner,request_id,name,prompt,files,created_at)
@@ -222,7 +225,7 @@ class GenerationQueue {
             update generation set state=?,charged=?,project_id=?,input_tokens=?,output_tokens=?,
               cost_micros=?,cached_tokens=?,provider_micros=?,finished_at=clock_timestamp() where id=?
             """, state, charge, project, result == null ? 0 : result.input(), result == null ? 0 : result.output(),
-            result == null ? 0 : result.providerMicros(), result == null ? 0 : result.cached(), result == null ? null : result.providerMicros(), job.id);
+            customerCost(job, result), result == null ? 0 : result.cached(), result == null ? null : result.providerMicros(), job.id);
     }
 
     public List<Map<String,Object>> report() {

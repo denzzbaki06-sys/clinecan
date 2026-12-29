@@ -98,7 +98,14 @@ jobs:
         run: npm ci && VITE_SAAS=true npm run build
       - name: Verify account and project flow
         env:
-          SPRING_PROFILES_ACTIVE: saas
+          SPRING_PROFILES_ACTIVE: saas,local
+          SAAS_BETA_REQUIRED: 'true'
+          SAAS_PAYMENTS_MODE: mock
+          SAAS_AI_MODE: simulation
+          PGUSER: postgres
+          PGDATABASE: clinecan_test
+          PGHOST: 127.0.0.1
+          FULLSTACK_ARCHIVE: ${{ runner.temp }}/fullstack.zip
           SERVER_SERVLET_SESSION_COOKIE_SECURE: 'false'
         run: |
           python3 -m venv "$RUNNER_TEMP/browser"
@@ -111,3 +118,17 @@ jobs:
           trap 'kill "$backend" "$frontend" || true' EXIT
           curl -fsS --retry 25 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/api/saas/csrf >/dev/null
           python scripts/saas-smoke.py
+          docker build -t clinecan-sandbox:phase3 sandbox
+          python scripts/isolated-export.py "$FULLSTACK_ARCHIVE"
+
+  private-stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Isolated TLS staging, access checks and restoration
+        run: staging/test-stage.sh

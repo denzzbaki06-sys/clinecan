@@ -17,3 +17,9 @@ frontend-ESKİ/
 frontend-ESKİ/
 frontend-ESKI/
 *.zip
+
+# Operator-only staging files
+**/stage-secrets/
+*.dump
+**/operator-password
+**/htpasswd

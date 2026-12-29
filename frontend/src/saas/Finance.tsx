@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
-type Summary = { realNet:number; realRevenue:number; commission:number; exchange:number; server:number; revenue: number; api: number; simulated: number; estimatedTry: number;
+type Summary = { invoiced:number; realNet:number; realRevenue:number; commission:number; exchange:number; server:number; revenue: number; api: number; simulated: number; estimatedTry: number;
   fx: number; exposure: number; unknown: number; timeouts: number };
 
 export default function Finance() {
@@ -12,7 +12,7 @@ export default function Finance() {
   return <section>
     <small>TEST VERİLERİ · TÜM ZAMANLAR</small>
     <h2>Simülasyon kârı ₺{data.estimatedTry.toFixed(4)}</h2>
-    <p>Net test geliri ₺{(data.revenue / 100).toFixed(2)} · OpenAI {(data.api / 1e6).toFixed(6)} USD · Simülasyon {(data.simulated / 1e6).toFixed(6)} USD</p>
+    <p>Net test geliri ₺{(data.revenue / 100).toFixed(2)} · Fatura ile doğrulanan {(data.invoiced / 1e6).toFixed(6)} USD · OpenAI (doğrulanan + tahmini) {(data.api / 1e6).toFixed(6)} USD · Simülasyon {(data.simulated / 1e6).toFixed(6)} USD</p>
     <p>Hesaplama kuru ₺{data.fx}/USD. Vergi ve doğrulanmamış maliyetler hariç.</p>
     <p>Gerçek gelir ₺{data.realRevenue} · Net ₺{data.realNet.toFixed(4)} · Kur farkı ₺{data.exchange.toFixed(4)}</p>
     <p>Sunucu ₺{data.server} · Test komisyonu ₺{data.commission.toFixed(2)}</p>

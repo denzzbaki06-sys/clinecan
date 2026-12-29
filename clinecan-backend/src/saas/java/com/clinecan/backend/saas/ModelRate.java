@@ -8,7 +8,7 @@ import java.util.List;
 enum ModelRate {
     DEMO("demo", 2000, 2000, 4000, 2000, 2000),
     ECONOMY("gpt-5.4-mini-2026-03-17", 750, 75, 4500, 3072, 2048),
-    ADVANCED("gpt-5.4-2026-03-05", 2500, 250, 15000, 8192, 3584);
+    ADVANCED("gpt-5.4-2026-03-05", 2500, 250, 15000, 4096, 2400);
 
     final String model;
     final int inputRate, cachedRate, outputRate, maxInput, maxOutput;
@@ -31,7 +31,7 @@ enum ModelRate {
     int hold() { return credits(maximum()); }
     static int credits(long micros) { return Math.toIntExact(Math.max(1, Math.ceilDiv(micros, 4000))); }
 
-    record Option(String tier, String model, int credits, long maxMicros, int maxOutput) {}
+    record Option(String tier, String model, int credits, int estimated, long maxMicros, int maxOutput) {}
     record Price(int uncached,int cached,int emitted) {
         long cost(int in,int hits,int out) {
             return Math.ceilDiv((long)(in-hits)*uncached+(long)hits*cached+(long)out*emitted,1000);
@@ -44,8 +44,10 @@ enum ModelRate {
     }
     static List<Option> options(org.springframework.jdbc.core.JdbcTemplate db) {
         return Arrays.stream(values()).filter(m -> m != DEMO).map(m -> {
-            long max=m.price(db).cost(m.maxInput,0,m.maxOutput);
-            return new Option(m.name(),m.model,credits(max),max,m.maxOutput);
+            var tariff=m.price(db);
+            long max=tariff.cost(m.maxInput,0,m.maxOutput);
+            int estimate=credits(tariff.cost(1000,0,1000));
+            return new Option(m.name(),m.model,credits(max),estimate,max,m.maxOutput);
         }).toList();
     }
 }
