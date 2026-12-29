@@ -11,6 +11,13 @@ const states = {
   QUEUED: "Sırada", RUNNING: "Üretiliyor", COMPLETED: "Tamamlandı",
   FAILED: "Başarısız · Kredi iade edildi", CANCELLED: "İptal edildi · Kredi iade edildi",
 };
+const failureText: Record<string, string> = {
+  INPUT_LIMIT: "İstek çok uzun. Metni kısaltarak yeniden dene.",
+  TIMEOUT: "Yanıt süresi doldu. Kredi iade edildi.",
+  DISPATCH_BLOCKED: "Üretim sınırına ulaşıldı veya sağlayıcı kapalı.",
+  PROVIDER_FAILED: "Üretilen dosyalar doğrulanamadı.",
+  COST_UNKNOWN: "Sağlayıcı kullanımı doğrulanamadı. Bakiyen korunuyor.",
+};
 const labels: Record<string, string> = {
   PURCHASE: "Kredi paketi", REFUND: "İade", CHARGEBACK: "Ters ibraz",
   HOLD: "Rezervasyon", RELEASE: "Rezervasyon kaldırıldı", WELCOME: "Hoş geldin",
@@ -30,7 +37,7 @@ export default function Dashboard() {
   const [full,setFull] = useState(false);
   const [requestId, setRequestId] = useState("");
   const [doc, setDoc] = useState<Document>();
-  const [models,setModels] = useState<{engine:string; options:{tier:string; model:string; credits:number}[]}>();
+  const [models,setModels] = useState<{engine:string; options:{tier:string; model:string; credits:number; estimated:number; maxOutput:number}[]}>();
   const [tier,setTier] = useState("ECONOMY");
   const option = models?.options.find(model => model.tier === tier);
   useEffect(() => {
@@ -91,7 +98,7 @@ export default function Dashboard() {
     const email = String(data.get("email")).trim();
     const password = String(data.get("password"));
     if (register) {
-      await api("register", { email, password, name: data.get("name") });
+      await api("register", { email, password, name: data.get("name"), invitation: data.get("invitation") || null });
       setRegister(false);
     }
     await api("login", new URLSearchParams({ email, password }));
@@ -132,6 +139,8 @@ export default function Dashboard() {
         void run(() => authenticate(data));
       }}>
         {register && <label>Adın<input name="name" required maxLength={80} autoComplete="name" /></label>}
+        {register && <label>Beta davet kodu<input name="invitation" type="password" maxLength={64}
+          autoComplete="off" placeholder="Özel beta için gerekli" /></label>}
         <label>E-posta<input type="email" name="email" required maxLength={254} autoComplete="username" /></label>
         <label>Şifre<input name="password" type="password" required minLength={12} maxLength={128}
           placeholder="En az 12 karakter" autoComplete={register ? "new-password" : "current-password"} /></label>
@@ -187,7 +196,12 @@ export default function Dashboard() {
                 </option>)}
               </select>
             </label>
-            <p>{models?.engine === "OPENAI" ? "OpenAI" : "Simülasyon"} · Başarılı işlem 1–{option?.credits} kredi · {option?.credits} kredi ayrılır. Kullanılmayan kısım iade edilir.</p>
+            {option && <div className="credit-quote" aria-live="polite">
+              <small>{models?.engine === "OPENAI" ? "OpenAI" : "Simülasyon"}</small>
+              <p>Tahmini {option.estimated} kredi · En fazla {option.credits} kredi</p>
+              <p>Tahmin 1.000 giriş ve 1.000 çıkış tokenı içindir. En fazla {option.maxOutput} çıkış tokenı üretilebilir.</p>
+              <p>{option.credits} kredi ayrılır. Kullanılmayan kısım iade edilir.</p>
+            </div>}
             <textarea aria-label="Proje fikri" placeholder="Örneğin bir görev takip uygulaması"
               disabled={busy} maxLength={9988} value={prompt} onChange={e => {
                 setPrompt(e.target.value);
@@ -198,7 +212,7 @@ export default function Dashboard() {
             {option && account.balance < option.credits && <p>Rezervasyon için yeterli kredi yok.</p>}
             {account.jobs.slice(0, 10).map(job => <article key={job.id}>
               <b>{states[job.state]}</b> · {job.model}
-              {job.failureReason && <p>{job.failureReason}</p>}
+              {job.failureReason && <p>{failureText[job.failureReason] ?? "Üretim tamamlanamadı. Kredi hareketlerini kontrol et."}</p>}
               <p>{job.prompt}</p>
               {job.state === "QUEUED" || job.state === "RUNNING" ?
                 <button disabled={busy} onClick={() => run(async () => {

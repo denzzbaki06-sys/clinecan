@@ -56,16 +56,35 @@ class Finance {
         if(changed!=1) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
     }
 
+    record Invoice(java.util.UUID job, String reference, Long billedMicros) {}
+
+    @PostMapping("/admin/invoices")
+    @org.springframework.transaction.annotation.Transactional
+    void reconcile(@RequestBody Invoice invoice) {
+        if (invoice.billedMicros == null || invoice.reference == null || !invoice.reference.matches("[A-Za-z0-9_./-]{1,120}") ||
+                invoice.billedMicros < 0 || invoice.billedMicros > 1000000000)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST);
+        db.queryForObject("select id from system_budget where id=1 for update", Integer.class);
+        int changed = db.update("""
+            insert into provider_invoice(job,reference,billed_micros)
+            select id,?,? from generation where id=? and engine='OPENAI' and started_at is not null
+                and state in ('COMPLETED','FAILED','CANCELLED') on conflict do nothing
+            """, invoice.reference,invoice.billedMicros,invoice.job);
+        if (changed != 1)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT);
+    }
+
     @GetMapping("/admin/finance")
     Map<String,Object> summary() {
         var row = db.queryForMap("""
             select (select coalesce(sum(price_kurus),0) from payment_order where provider in ('MOCK','IYZICO_SANDBOX') and state in ('PAID','REFUND_PENDING')) revenue,
-              coalesce(sum(provider_micros) filter(where engine='OPENAI'),0) api,
+              coalesce(sum(i.billed_micros) filter(where engine='OPENAI'),0) invoiced,
+              coalesce(sum(coalesce(i.billed_micros,provider_micros)) filter(where engine='OPENAI'),0) api,
               coalesce(sum(provider_micros) filter(where engine='SIMULATION'),0) simulated,
-              coalesce(sum(max_micros) filter(where provider_micros is null and started_at is not null),0) exposure,
-              count(*) filter(where state in ('CANCELLED','FAILED') and started_at is not null and provider_micros is null) unknown,
+              coalesce(sum(coalesce(provider_max,max_micros)) filter(where i.job is null and provider_micros is null and started_at is not null),0) exposure,
+              count(*) filter(where state in ('CANCELLED','FAILED') and started_at is not null and provider_micros is null and i.job is null) unknown,
               count(*) filter(where failure_reason in ('TIMEOUT','LEASE_TIMEOUT')) timeouts
-            from generation
+            from generation g left join provider_invoice i on i.job=g.id
             """);
         BigDecimal revenue = new BigDecimal(row.get("revenue").toString()).movePointLeft(2);
         var budget=db.queryForMap("select * from system_budget where id=1");

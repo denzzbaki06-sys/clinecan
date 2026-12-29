@@ -201,9 +201,9 @@ class PaymentsTest {
     @Test void advancedQuoteAndLateUsageSettleOnlyOnce() {
         store.confirm(email,store.create(email,"START",UUID.randomUUID()).id());
         var job = queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ADVANCED);
-        assertEquals(74240,job.maxMicros());
-        assertEquals(19,job.reserved());
-        assertEquals(4,workspace.dashboard(email).balance());
+        assertEquals(46240,job.maxMicros());
+        assertEquals(12,job.reserved());
+        assertEquals(11,workspace.dashboard(email).balance());
         queue.claim();
         var result = new GenerationProvider.Result(provider.generate("app").response(),3000,1000,18000,2000,ModelRate.ADVANCED);
         queue.finish(job.id(),result);
@@ -257,5 +257,41 @@ class PaymentsTest {
         assertEquals(List.of("index.html","style.css","app.js","server.mjs"),
             demo.response().files().stream().map(file->file.path()).toList());
         assertTrue(demo.credits()<=3);
+    }
+
+    @Test void markupDoesNotChangeMeteredProviderUsage() {
+        store.confirm(email,store.create(email,"START",UUID.randomUUID()).id());
+        try {
+            finance.update(new Finance.Settings("ECONOMY",1500,150,9000,0,0));
+            var job=queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ECONOMY,6);
+            assertEquals(job.id(),queue.claim().orElseThrow().id());
+            queue.finish(job.id(),new GenerationProvider.Result(provider.generate("app").response(),
+                1000,1000,5250,0,ModelRate.ECONOMY));
+            var done=queue.list(email).getFirst();
+            assertEquals(10500,done.costMicros());
+            assertEquals(5250L,done.providerMicros());
+            assertEquals(3,done.charged());
+            assertEquals(3,ModelRate.options(db).getFirst().estimated());
+        } finally {
+            finance.update(new Finance.Settings("ECONOMY",750,75,4500,0,0));
+        }
+    }
+
+    @Autowired SpendGuard guard;
+
+    @Test
+    void recordedInvoiceCannotChargeWalletOrBeAppliedTwice() {
+        var job = queue.enqueue(email,UUID.randomUUID(),"app",ModelRate.ECONOMY);
+        queue.claim().orElseThrow();
+        queue.finish(job.id(),null);
+        var receipt = new Finance.Invoice(job.id(), "fixture-"+job.id(), 3500L);
+        assertThrows(ResponseStatusException.class,()->finance.reconcile(receipt));
+        db.update("update generation set engine='OPENAI' where id=?",job.id());
+        long balance = workspace.dashboard(email).balance();
+        finance.reconcile(receipt);
+        assertEquals(3500L,db.queryForObject("select billed_micros from provider_invoice where job=?",Long.class,job.id()));
+        assertEquals(balance,workspace.dashboard(email).balance());
+        tx.executeWithoutResult(status -> assertFalse(guard.betaAllows(4000000)));
+        assertThrows(ResponseStatusException.class,()->finance.reconcile(receipt));
     }
 }

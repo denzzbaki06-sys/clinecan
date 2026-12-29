@@ -1,5 +1,7 @@
 # Clinecan — Phase 4.1
 
+[Private beta staging, backup and bounded provider tests](staging/BETA.md)
+
 Sen söyle, Can kodlasın. ☕️
 
 Existing React/TypeScript/Vite coffee workspace and Java 21 / Spring Boot 4.1.1 backend, now with disposable Docker builds, bounded repair, and live SSE progress. OpenAI Java SDK remains 4.69.3. The public demo runs without a database. The separate SaaS profile adds accounts and a test credit store.
@@ -300,11 +302,11 @@ selects the legacy DEMO simulation. Keep the same model on retries.
 | Model snapshot | USD per million input / cached / output | Maximum output | Credit hold |
 |---|---|---:|---:|
 | [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) | 0.75 / 0.075 / 4.50 | 2048 | 3 |
-| [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) | 2.50 / 0.25 / 15 | 3584 | 19 |
+| [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) | 2.50 / 0.25 / 15 | 2400 | 12 |
 
 The Responses adapter requires explicit openai mode and a backend-only
 saas.ai.key. Keep it disabled. Recheck ModelRate against standard pricing
-before any rollout. Preflight caps input at 3072 / 8192 tokens. Reserve at full
+before any rollout. Preflight caps input at 3072 / 4096 tokens. Reserve at full
 uncached rates, then subtract cached tokens from ordinary input and bill
 them at the cached rate. Round up to micro-USD and then to credits at
 4000 micro-USD per credit. UTC spend checks serialize on system_budget
@@ -335,8 +337,8 @@ docker compose -f staging/compose.yaml config -q
 docker compose -f staging/compose.yaml up --build
 ```
 
-Access HTTPS on loopback port 8443 through a trusted tunnel. The local
-Mailpit inbox on port 8025 contains account links, so restrict host access.
+Access HTTPS on loopback port 8443 through a trusted tunnel. The private
+Mailpit inbox is accessible only inside the isolated network.
 The API and PostgreSQL use an internal network. This stack runs simulated
 AI with checkout disabled and leaves the public Render Blueprint unchanged.
 

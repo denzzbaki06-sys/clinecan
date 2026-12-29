@@ -1,5 +1,8 @@
 """Exercise the opt-in frontend against a disposable local SaaS database."""
 import os
+import hashlib
+import subprocess
+from secrets import token_hex
 from email import message_from_bytes, policy
 from queue import Queue
 from socketserver import StreamRequestHandler, TCPServer
@@ -39,12 +42,19 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     Thread(target=inbox.serve_forever, daemon=True).start()
     browser = playwright.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
     page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.set_default_timeout(12000)
     page.goto("http://localhost:5174")
     page.get_by_text("Yeni hesap oluştur").click()
     page.get_by_label("Adın").fill("Ada")
     address = token_urlsafe(12) + "@example.org"
     page.get_by_label("E-posta").fill(address)
     page.get_by_label("Şifre").fill(token_urlsafe(24))
+    if os.getenv("SAAS_BETA_REQUIRED") == "true":
+        code = token_hex(32)
+        digest = hashlib.sha256(code.encode()).hexdigest()
+        subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1"], check=True, text=True,
+                       input=f"insert into beta_invite values ('{address.lower()}','{digest}',now()+interval '1 hour',null);")
+        page.get_by_label("Beta davet kodu").fill(code)
     page.get_by_text("Kaydol").click()
     expect(page.get_by_role("heading", name="3 kredi")).to_be_visible()
     page.get_by_label("Doğrulama kodu").fill(codes.get(timeout=5))
@@ -53,6 +63,10 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     page.get_by_label("Adın").fill("Deniz")
     page.get_by_text("Kaydet").click()
     expect(page.get_by_text("Merhaba, Deniz")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("combobox", name="Model").select_option("ADVANCED")
+    expect(page.locator(".credit-quote")).to_contain_text("En fazla 12 kredi")
+    page.get_by_role("combobox", name="Model").select_option("ECONOMY")
     page.get_by_label("Proje fikri").fill("task manager")
     page.get_by_text("Proje oluştur", exact=True).click()
     expect(page.get_by_role("heading", name="2 kredi")).to_be_visible()
@@ -78,6 +92,16 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
         page.get_by_text("Test ödemesini onayla").click()
         expect(page.get_by_role("heading", name="22 kredi", exact=True)).to_be_visible()
         expect(page.get_by_text("Ödendi", exact=True)).to_be_visible()
+        page.get_by_text("Çalışma alanı", exact=True).click()
+        page.get_by_role("combobox", name="Uygulama türü").select_option("full")
+        page.get_by_label("Proje fikri").fill("Full stack tasks")
+        page.get_by_text("Proje oluştur", exact=True).click()
+        expect(page.get_by_role("heading", name="21 kredi", exact=True)).to_be_visible(timeout=15000)
+        page.get_by_role("button", name="local-demo", exact=False).click()
+        with page.expect_download() as full:
+            page.get_by_text("ZIP indir").click()
+        full.value.save_as(os.environ["FULLSTACK_ARCHIVE"])
+        print("Verified invite, mailbox, mock checkout, editor, preview and ZIP")
     else:
         expect(page.get_by_text("Ödemeler kapalı.")).to_be_visible()
         expect(page.get_by_text("Test ödemesini onayla")).to_have_count(0)

@@ -36,7 +36,7 @@ class AccountMail {
         this.from = from;
     }
 
-    private static String digest(String token) {
+    static String digest(String token) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(token.getBytes(StandardCharsets.UTF_8)));

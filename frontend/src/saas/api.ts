@@ -20,6 +20,9 @@ export class ApiError extends Error {
       401: "Giriş bilgilerini kontrol et veya tekrar oturum aç.",
       403: "İstek reddedildi. Sayfayı yenileyip tekrar dene.",
       409: "E-posta zaten kayıtlı veya kredi bakiyesi yetersiz.",
+      410: "Davet kodu geçersiz, kullanılmış veya süresi dolmuş. Davetin gönderildiği adresi kullan.",
+      422: "İstek değişti. Bilgileri kontrol ederek yeniden başlat.",
+      503: "Sunucu hazır değil. Biraz sonra tekrar dene.",
       429: "İstek veya harcama sınırına ulaştın.",
     };
     super(messages[status] ?? "İstek tamamlanamadı. Tekrar dene.");

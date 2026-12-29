@@ -29,7 +29,7 @@ class WorkspaceController {
 
     record Registration(@NotBlank @Email @Size(max=254) String email,
                         @NotBlank @Size(max=80) String name,
-                        @NotBlank @Size(min=12,max=128) String password) {}
+                        @NotBlank @Size(min=12,max=128) String password, @Size(max=64) String invitation) {}
     record ProfileEdit(@NotBlank @Size(max=80) String name) {}
     record Generation(@NotNull UUID requestId, @NotBlank @Size(max=10000) String prompt, ModelRate model, Integer quote) {}
 
@@ -41,7 +41,7 @@ class WorkspaceController {
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     void register(@Valid @RequestBody Registration input) {
-        service.register(input.email(), input.name(), input.password());
+        service.register(input.email(), input.name(), input.password(), input.invitation());
         mail.send(input.email(), AccountMail.Purpose.VERIFY);
     }
 

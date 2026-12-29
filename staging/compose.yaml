@@ -16,8 +16,7 @@ services:
     networks: [private]
   mailbox:
     image: axllent/mailpit:v1.27
-    ports: ["127.0.0.1:8025:8025"]
-    networks: [private, edge]
+    networks: [private]
   api:
     build:
       context: ../clinecan-backend
@@ -30,6 +29,7 @@ services:
       SPRING_MAIL_HOST: mailbox
       SERVER_ADDRESS: 0.0.0.0
       SAAS_AI_MODE: simulation
+      SAAS_BETA_REQUIRED: "true"
       SAAS_PAYMENTS_MODE: disabled
     secrets:
       - source: db-password
