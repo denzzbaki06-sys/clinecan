@@ -98,14 +98,14 @@ class SaasTest {
             String result = a.call("POST", "projects", body, 202);
             String id = json.readTree(result).get("id").asString();
             assertEquals(id, json.readTree(a.call("POST", "projects", body, 202)).get("id").asString());
-            assertEquals(7, a.get("me").get("balance").asInt());
+            assertEquals(0, a.get("me").get("balance").asInt());
             new GenerationWorker(queue, provider).tick();
             var done = a.get("jobs").get(0);
             assertEquals("COMPLETED", done.get("state").asString());
             assertEquals(2, done.get("inputTokens").asInt());
             assertTrue(done.get("outputTokens").asInt() > 0);
             id = done.get("projectId").asString();
-            assertEquals(9, a.get("me").get("balance").asInt());
+            assertEquals(2, a.get("me").get("balance").asInt());
             assertTrue(a.get("projects/" + id).isArray());
             b.login("other" + email);
             b.call("GET", "projects/" + id, "", 404);
@@ -116,6 +116,7 @@ class SaasTest {
             a.call("PUT",editor,update,200);
             a.call("PUT",editor,update,409);
             a.call("GET","admin/finance","",403);
+            a.call("PUT","admin/pricing","{}",403);
             a.call("POST","payments/orders",json.writeValueAsString(Map.of("sku","START","requestId",UUID.randomUUID())),403);
             assertEquals(0, b.get("me").get("projects").size());
             assertEquals(1, b.get("me").get("history").size());
@@ -126,6 +127,8 @@ class SaasTest {
             a.call("POST", "login", "email=" + email + "&password=" + password, 204);
             assertTrue(a.get("admin/usage").isArray());
             assertTrue(a.get("admin/finance").has("estimatedTry"));
+            assertEquals(0,a.get("admin/finance").get("realRevenue").asInt());
+            assertEquals(3,a.get("admin/pricing").get("packs").size());
             assertTrue(a.get("admin/sales").get("orders").isArray());
             assertTrue(a.get("admin/stats").get("users").asLong() >= 2);
         }
@@ -176,14 +179,14 @@ class SaasTest {
             });
             for (var future : pool.invokeAll(jobs)) future.get();
         }
-        assertEquals(3, successes.get());
-        assertEquals(1, service.dashboard(email).balance());
+        assertEquals(1, successes.get());
+        assertEquals(0, service.dashboard(email).balance());
         for (var job : queue.list(email)) queue.cancel(email, job.id());
         var view = service.dashboard(email);
-        assertEquals(10, view.balance());
+        assertEquals(3, view.balance());
         assertEquals(0, view.projects().size());
-        assertEquals(7, view.history().size());
-        assertEquals(10, view.history().stream().mapToLong(CreditTransaction.Entry::amount).sum());
+        assertEquals(3, view.history().size());
+        assertEquals(3, view.history().stream().mapToLong(CreditTransaction.Entry::amount).sum());
         for (String statement : List.of("delete from credit_transaction where false",
                 "update credit_transaction set amount=1 where false")) {
             var error = assertThrows(org.springframework.dao.DataAccessException.class, () -> db.execute(statement));
@@ -215,7 +218,7 @@ class SaasTest {
         assertEquals("CANCELLED", cancelled.state());
         assertEquals(0, cancelled.charged());
         assertTrue(cancelled.costMicros() > 0);
-        assertEquals(10, service.dashboard(email).balance());
+        assertEquals(3, service.dashboard(email).balance());
         assertEquals(3, service.dashboard(email).history().size());
     }
 
@@ -227,7 +230,7 @@ class SaasTest {
                     (Callable<UUID>) () -> queue.enqueue(email, key, "same").id()));
             UUID id = results.getFirst().get();
             for (var result : results) assertEquals(id, result.get());
-            assertEquals(7, service.dashboard(email).balance());
+            assertEquals(0, service.dashboard(email).balance());
             assertEquals(2, service.dashboard(email).history().size());
             queue.cancel(email, id);
         }
@@ -267,7 +270,7 @@ class SaasTest {
         var done = queue.enqueue(email, request, job.prompt());
         assertEquals(4200, done.costMicros());
         assertEquals(2, done.charged());
-        assertEquals(8, service.dashboard(email).balance());
+        assertEquals(1, service.dashboard(email).balance());
         assertEquals(1, service.dashboard(email).projects().size());
     }
 
@@ -281,7 +284,7 @@ class SaasTest {
         var next = queue.enqueue(email, UUID.randomUUID(), "task manager");
         queue.claim();
         queue.finish(next.id(), new GenerationProvider.Result(provider.generate(next.prompt()).response(), 1, 3000));
-        assertEquals(10, service.dashboard(email).balance());
+        assertEquals(3, service.dashboard(email).balance());
         assertTrue(queue.list(email).stream().allMatch(j -> j.state().equals("FAILED")));
     }
 

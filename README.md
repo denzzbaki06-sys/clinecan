@@ -1,4 +1,4 @@
-# Clinecan — Phase 4
+# Clinecan — Phase 4.1
 
 Sen söyle, Can kodlasın. ☕️
 
@@ -210,7 +210,7 @@ use and valid for 15 minutes. Retry mail after one minute if necessary.
   rejected. GET jobs lists the last 100 jobs. POST jobs/{id}/cancel releases
   queued or running work. Cancellation prevents publication and billing. A
   running provider call may still finish, with usage recorded for admins.
-- Each account starts with 10 non-monetary credits. Admission requires the selected model’s maximum
+- Each account starts with 3 non-monetary credits. Admission requires the selected model’s maximum
   in available credits. The wallet lock protects admission, duplicate checks and
   UTC daily/monthly limits (10/100 by default). Active holds count toward
   the window in which the job was submitted. Admins can change caps via
@@ -268,9 +268,9 @@ test database per provider. Never reuse simulation wallets for live sales.
 ### Accounting
 
 - The backend catalog table `credit_pack` controls active SKUs, integer credits
-  and integer kuruş. Test prices are 20 credits for 19.90 TRY, 60 for 49.90
-  and 150 for 99.90. Update via a migration. Existing orders keep their snapshot.
-  The authenticated client sends only sku and a stable requestId UUID.
+  and integer kuruş. Test prices are Starter 20 credits for 99.90 TRY, Plus 60 for 249.90
+  and Pro 150 for 549.90. Update through admin pricing. Existing orders keep their snapshot.
+  The client sends sku, a stable requestId UUID and the displayed price and credits for stale quote detection.
 - PaymentOrder and PaymentEvent are PostgreSQL tables `payment_order` and
   `payment_event`. A locked order transition, wallet posting and append-only
   event commit together. Uniqueness protects retry keys, provider payment IDs,
@@ -299,12 +299,12 @@ selects the legacy DEMO simulation. Keep the same model on retries.
 
 | Model snapshot | USD per million input / cached / output | Maximum output | Credit hold |
 |---|---|---:|---:|
-| [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini) | 0.40 / 0.10 / 1.60 | 4096 | 3 |
-| [GPT-4.1](https://developers.openai.com/api/docs/models/gpt-4.1) | 2 / 0.50 / 8 | 2816 | 10 |
+| [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini) | 0.75 / 0.075 / 4.50 | 2048 | 3 |
+| [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) | 2.50 / 0.25 / 15 | 3584 | 19 |
 
 The Responses adapter requires explicit openai mode and a backend-only
 saas.ai.key. Keep it disabled. Recheck ModelRate against standard pricing
-before any rollout. Preflight caps input at 8192 tokens. Reserve at full
+before any rollout. Preflight caps input at 3072 / 8192 tokens. Reserve at full
 uncached rates, then subtract cached tokens from ordinary input and bill
 them at the cached rate. Round up to micro-USD and then to credits at
 4000 micro-USD per credit. UTC spend checks serialize on system_budget
@@ -312,7 +312,7 @@ them at the cached rate. Round up to micro-USD and then to credits at
 bills consume headroom across windows even after wallet refunds. Investigate
 unknown charges against provider records before releasing capacity.
 Admin finance separates simulations and estimates gross margin using
-saas.finance.try-per-usd (illustrative 40), excluding fees, tax and unknowns.
+saas.finance.try-per-usd (illustrative 40), excluding tax and unknowns.
 
 Pending sandbox orders with checkout tokens receive up to 24 scheduled
 verification attempts with backoff. Admins can recheck pending orders.
@@ -339,3 +339,42 @@ Access HTTPS on loopback port 8443 through a trusted tunnel. The local
 Mailpit inbox on port 8025 contains account links, so restrict host access.
 The API and PostgreSQL use an internal network. This stack runs simulated
 AI with checkout disabled and leaves the public Render Blueprint unchanged.
+
+### Commercial test assumptions
+
+New accounts receive 3 Free credits once. Existing balances are unchanged.
+UTC credit limits and dispatch counts start at 10/day and 100/month.
+Each rises to at least the total credits in paid, unreversed orders.
+Refunds and chargebacks remove that uplift. Manual credit caps take precedence.
+Provider budgets per user scale to at least 4000 micro-USD per purchased
+credit, subject to the global cap. These are one-time packs, not subscriptions.
+
+Admin pricing uses integer kuruş, USD per million tokens multiplied by 1000,
+and basis points. Published model rates are floors. Existing orders and
+queued quotes retain their prices. Drain legacy jobs before migration.
+The UI sends the displayed hold and checkout figures to detect stale quotes.
+A successful job costs 1 credit up to its hold. Invalid output releases credits
+while retaining measured costs. Simulation profit deducts estimated commission
+(300 bp), simulated API plus exchange spread (100 bp) and all-time server
+expense (default 0). The separate real scenario has zero live sales and
+deducts server and measured OpenAI expenses with spread. Do not add scenarios.
+
+The full-stack selector prefixes the prompt with [FULLSTACK]. The Responses
+adapter accepts fixed JSON fields for index.html, style.css, app.js and optional
+server.mjs. Preview is frontend-only. The offline full-stack sample always
+returns a task list with a Node API. Review downloaded files before use.
+
+### Optional staging provider overlay
+
+The base stack remains offline. Validate the separate outbound overlay with
+`docker compose -f staging/compose.yaml -f staging/provider-tests.yaml config -q`.
+Mount ai-key, sandbox-key and sandbox-secret through STAGE_SECRETS outside
+Git (empty files for unused providers). Restrict outbound HTTPS at the host
+to approved provider endpoints. Both integrations default off in the overlay.
+Only after separate approval, STAGE_AI_MODE controls OpenAI, STAGE_CHECKOUT
+supports iyzico-sandbox, and STAGE_CALLBACK specifies the sandbox HTTPS
+callback. Use dedicated restricted keys, a fresh database and low system
+limits. A trusted reverse proxy may expose only POST callback and webhook
+paths to the sandbox. These paths strip cookies and rely on provider
+verification. Keep the dashboard, inbox and database private. Remove the
+overlay and rotate test credentials after validation.

@@ -10,7 +10,12 @@ const policy = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
 
 async function preview(files: GeneratedFile[]) {
   const get = (path: string) => files.find(f => f.path === path)?.content ?? "";
-  if (!get("src/App.tsx")) return policy + get("index.html");
+  if (!get("src/App.tsx")) {
+    const html = get("index.html").replace(/<link[^>]*style\.css[^>]*>/gi, "")
+      .replace(/<script[^>]*app\.js[^>]*>\s*<\/script>/gi, "");
+    return policy + "<style>" + get("style.css") + "</style>" + html +
+      "<script>" + get("app.js").replace(/<\/script/gi, "<\\/script") + "\n</script>";
+  }
   // Compile the generated starter only. Never resolve arbitrary imports or evaluate in the dashboard.
   const { transform } = await import("sucrase");
   const { code } = transform(get("src/App.tsx"), {
