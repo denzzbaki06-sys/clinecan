@@ -34,7 +34,9 @@ with TemporaryDirectory() as directory, ZipFile(sys.argv[1]) as archive:
         file = root / entry.filename
         file.write_bytes(archive.read(entry))
         file.chmod(0o444)
-    run(["docker", "run", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
+    if sys.argv[1].endswith(".sql.zip"):
+        probe = probe.replace("['Demo']", "['Tasarımı incele','Testleri çalıştır','Sürümü yayınla']")
+    run(["docker", "run", "--env", "DB_FILE=:memory:", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
          "--security-opt=no-new-privileges", "--user=1000:1000", "--pids-limit=48",
          "--memory=192m", "--cpus=0.5", "--log-driver=none", "--workdir=/app",
          "--mount", f"type=bind,src={root},dst=/app,readonly", "--entrypoint=timeout",

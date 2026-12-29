@@ -174,9 +174,9 @@ class PaymentsTest {
         db.update("update account set verified=true where email=?",other);
         long prior = db.queryForObject("select daily_micros from system_budget",Long.class);
         long exposure = db.queryForObject("""
-            select coalesce(sum(coalesce(provider_micros,max_micros)),0) from generation
+            select coalesce(sum(coalesce(i.billed_micros,provider_micros,provider_max,max_micros)),0) from generation g left join provider_invoice i on i.job=g.id
             where started_at>=date_trunc('day',now(),'UTC') or
-              (provider_micros is null and (started_at is not null or state='QUEUED'))
+              (provider_micros is null and i.job is null and (started_at is not null or state='QUEUED'))
             """,Long.class);
         db.update("update system_budget set daily_micros=?",exposure+ModelRate.ECONOMY.maximum());
         try (var pool = Executors.newFixedThreadPool(2)) {

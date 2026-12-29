@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type Account, type Project } from "./api";
+import { themes } from "./builder";
 import Editor, { type Document } from "./Editor";
 import Finance from "./Finance";
 import "./dashboard.css";
@@ -34,7 +35,7 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
-  const [full,setFull] = useState(false);
+  const [kind,setKind] = useState("web");
   const [requestId, setRequestId] = useState("");
   const [doc, setDoc] = useState<Document>();
   const [models,setModels] = useState<{engine:string; options:{tier:string; model:string; credits:number; estimated:number; maxOutput:number}[]}>();
@@ -113,7 +114,7 @@ export default function Dashboard() {
   async function generate() {
     const key = requestId || crypto.randomUUID();
     setRequestId(key);
-    await api("projects", { requestId: key, prompt: full ? "[FULLSTACK] " + prompt : prompt, model: tier, quote: option?.credits });
+    await api("projects", { requestId: key, prompt: (kind==="full" ? "[FULLSTACK] " : kind==="web" ? "" : "["+kind+"] ") + prompt, model: tier, quote: option?.credits });
     setAccount(await api<Account>("me"));
     setPrompt("");
     setRequestId("");
@@ -187,8 +188,14 @@ export default function Dashboard() {
         <div>
           <section>
             <h2>Yeni proje</h2>
-            <label>Uygulama türü<select disabled={busy} value={full ? "full" : "web"} onChange={e => { setFull(e.target.value === "full"); setRequestId(""); }}>
-              <option value="web">Frontend</option><option value="full">Full-stack · Node.js</option></select></label>
+            <label>Uygulama türü<select disabled={busy} value={kind} onChange={e => { setKind(e.target.value); setRequestId(""); }}>
+              <option value="web">Frontend</option><option value="full">Full-stack · Node.js</option>
+              {models?.engine==="SIMULATION" && <>
+                <option value="API:tasks">Backend · Node.js + SQLite</option>
+                {["WEB","SQL"].map(mode=><optgroup key={mode} label={mode==="WEB"?"Frontend":"Full-stack · SQLite"}>
+                  {Object.entries(themes).map(([key,label])=><option key={key} value={mode+":"+key}>{label}</option>)}
+                </optgroup>)}
+              </>}</select></label>
             <label>Model
               <select value={tier} disabled={busy} onChange={e => { setTier(e.target.value); setRequestId(""); }}>
                 {models?.options.map(m => <option key={m.tier} value={m.tier}>
@@ -203,7 +210,7 @@ export default function Dashboard() {
               <p>{option.credits} kredi ayrılır. Kullanılmayan kısım iade edilir.</p>
             </div>}
             <textarea aria-label="Proje fikri" placeholder="Örneğin bir görev takip uygulaması"
-              disabled={busy} maxLength={9988} value={prompt} onChange={e => {
+              disabled={busy} maxLength={9970} value={prompt} onChange={e => {
                 setPrompt(e.target.value);
                 setRequestId("");
               }} />
@@ -214,6 +221,11 @@ export default function Dashboard() {
               <b>{states[job.state]}</b> · {job.model}
               {job.failureReason && <p>{failureText[job.failureReason] ?? "Üretim tamamlanamadı. Kredi hareketlerini kontrol et."}</p>}
               <p>{job.prompt}</p>
+              {["FAILED","CANCELLED"].includes(job.state) && <button disabled={busy} onClick={()=>{
+                const tag=job.prompt.match(/^\[(FULLSTACK|(?:SQL|WEB|API):[a-z]+)\] /);
+                setKind(tag?.[1]==="FULLSTACK"?"full":tag?.[1]??"web");
+                setPrompt(job.prompt.slice(tag?.[0].length??0)); setRequestId("");
+              }}>Yeniden dene</button>}
               {job.state === "QUEUED" || job.state === "RUNNING" ?
                 <button disabled={busy} onClick={() => run(async () => {
                   await api("jobs/" + job.id + "/cancel", {});
