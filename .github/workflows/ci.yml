@@ -120,6 +120,7 @@ jobs:
           python scripts/saas-smoke.py
           docker build -t clinecan-sandbox:phase3 sandbox
           python scripts/isolated-export.py "$FULLSTACK_ARCHIVE"
+          python scripts/isolated-export.py "$FULLSTACK_ARCHIVE.sql.zip"
 
   private-stage:
     runs-on: ubuntu-latest

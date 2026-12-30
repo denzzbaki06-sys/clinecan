@@ -115,6 +115,17 @@ class SaasTest {
             b.call("PUT",editor,update,404);
             a.call("PUT",editor,update,200);
             a.call("PUT",editor,update,409);
+            String versions = "projects/" + id + "/versions";
+            b.call("GET",versions,"",404);
+            b.call("GET",versions+"/0","",404);
+            String restore = json.writeValueAsString(Map.of("revision",1,"instruction","restore",
+                "files",a.get(versions+"/0").get("files")));
+            b.call("POST",versions,restore,404);
+            a.call("POST",versions,restore,200);
+            a.call("POST",versions,restore,409);
+            assertEquals(a.get(versions+"/0").get("files"),a.get(editor).get("files"));
+            assertEquals(2,a.get(versions).size());
+            assertEquals(2,a.get("me").get("balance").asInt());
             a.call("GET","admin/finance","",403);
             a.call("PUT","admin/pricing","{}",403);
             a.call("POST","payments/orders",json.writeValueAsString(Map.of("sku","START","requestId",UUID.randomUUID())),403);

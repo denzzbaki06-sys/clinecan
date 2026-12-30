@@ -4,6 +4,7 @@ import com.clinecan.backend.model.GeneratedFile;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.io.*;
+import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.*;
@@ -39,21 +40,68 @@ class ProjectEditor {
             id,user.getName()).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    record Change(@NotNull @PositiveOrZero Long revision, @NotBlank @Size(max=500) String instruction,
+                  @NotEmpty @Size(max=80) List<@NotNull GeneratedFile> files) {}
+    record Version(long revision, String instruction, String savedAt) {}
+
+    @GetMapping("/versions")
+    List<Version> history(Principal user, @PathVariable UUID id) {
+        load(user,id);
+        return db.query("""
+            select revision,instruction,saved_at from project_version where project_id=? order by revision desc
+            """, (r,i) -> new Version(r.getLong(1),r.getString(2),r.getTimestamp(3).toInstant().toString()),id);
+    }
+
+    @GetMapping("/versions/{number}")
+    Document version(Principal user, @PathVariable UUID id, @PathVariable long number) {
+        load(user,id);
+        return db.query("select files from project_version where project_id=? and revision=?",
+            (r,i) -> new Document(number,List.of(json.readValue(r.getString(1),GeneratedFile[].class))),
+            id,number).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    @Transactional
     @PutMapping("/editor")
     Document save(Principal user, @PathVariable UUID id, @Valid @RequestBody Edit edit) {
         Document original = load(user,id);
-        if (original.files.stream().noneMatch(f -> f.path().equals(edit.path)) || edit.content.indexOf(0)>=0)
+        if (original.files.stream().noneMatch(f -> f.path().equals(edit.path)))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var files = original.files.stream().map(f -> f.path().equals(edit.path)
                 ? new GeneratedFile(edit.path, edit.content) : f).toList();
-        String encoded = json.writeValueAsString(files);
+        return commit(user,id,new Change(edit.revision,"✎ " + edit.path,files));
+    }
+
+    @Transactional
+    @PostMapping("/versions")
+    Document commit(Principal user, @PathVariable UUID id, @Valid @RequestBody Change change) {
+        Document original = load(user,id);
+        if (original.revision != change.revision) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        Set<String> names = new HashSet<>();
+        for (var file : change.files) {
+            if (file.path()==null || file.path().length()>200 || !safePath(file.path(),names)
+                    || file.content()==null || file.content().length()>250000 || file.content().indexOf(0)>=0)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        for (String name : names) {
+            for (int slash=name.indexOf('/'); slash>=0; slash=name.indexOf('/',slash+1))
+                if (names.contains(name.substring(0,slash))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        String encoded = json.writeValueAsString(change.files);
         if (encoded.length()>1_500_000) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
         int count = db.update("""
             update project set files=?,revision=revision+1 where id=? and revision=?
             and owner=(select id from account where email=?)
-            """,encoded,id,edit.revision,user.getName());
+            """,encoded,id,change.revision,user.getName());
         if (count!=1) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        return new Document(edit.revision+1,files);
+        db.update("insert into project_version(project_id,revision,files,instruction) values(?,?,?,?)",
+            id,original.revision,json.writeValueAsString(original.files),change.instruction);
+        db.update("delete from project_version where project_id=? and revision<=?",id,original.revision-25);
+        return new Document(original.revision+1,change.files);
+    }
+
+    private static boolean safePath(String path, Set<String> paths) {
+        return path.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*")
+            && !path.endsWith(".") && !path.contains("./") && paths.add(path.toLowerCase(Locale.ROOT));
     }
 
     static byte[] zip(List<GeneratedFile> files) throws IOException {
@@ -62,8 +110,7 @@ class ProjectEditor {
         try (var zip = new ZipOutputStream(bytes)) {
             for (GeneratedFile file : files) {
                 String path = file.path();
-                if (!path.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*")
-                        || !paths.add(path.toLowerCase(Locale.ROOT)))
+                if (!safePath(path,paths))
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
                 zip.putNextEntry(new ZipEntry(path));
                 zip.write(file.content().getBytes(StandardCharsets.UTF_8));

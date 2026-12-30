@@ -60,7 +60,8 @@ class FakeProvider implements GenerationProvider {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public Result generate(String prompt) {
-        AgentResponse response = prompt.startsWith("[FULLSTACK]") ? fullStack(prompt) : agent.run(prompt);
+        AgentResponse response = Starter.build(prompt);
+        if (response == null) response = prompt.startsWith("[FULLSTACK]") ? fullStack(prompt) : agent.run(prompt);
         int output = response.files().stream().mapToInt(f -> tokens(f.path()) + tokens(f.content())).sum();
         return new Result(response, tokens(prompt), output);
     }
