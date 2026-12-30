@@ -293,7 +293,7 @@ export default function Editor({id, initial,quote,balance,refresh,engine,project
       {prior&&<><pre>{compare(prior.files,doc.files)}</pre>
         <button disabled={locked} onClick={()=>commit(prior.files,"↩ v"+prior.revision)}>{t("Geri yükle","Restore")} v{prior.revision}</button></>}
     </details>
-    <Github id={id} locked={locked}/>
+    <Github key={id+":"+doc.revision} id={id} revision={doc.revision} locked={locked}/>
     {!locked&&<Privacy project={id}/>}
   </div>;
 }
