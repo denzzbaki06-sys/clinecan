@@ -3,6 +3,7 @@ services:
   api:
     networks: [private, smtp-egress]
     environment:
+      SAAS_MAIL_EXTERNAL: "true"
       SPRING_MAIL_HOST: ${SMTP_HOST:?Set approved SMTP host}
       SPRING_MAIL_PORT: "587"
       SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"

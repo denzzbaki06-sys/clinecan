@@ -36,8 +36,13 @@ public class Workspace {
     }
 
     public void register(String email, String name, String password, String invitation) {
+        register(email,name,password,invitation,"tr");
+    }
+
+    public void register(String email,String name,String password,String invitation,String language) {
         invites.consume(email, invitation);
         Account user = new Account(normalize(email), name.strip(), passwords.encode(password));
+        user.mailLanguage="en".equals(language)?"en":"tr";
         db.persist(user);
         CreditWallet wallet = new CreditWallet(user.id, GIFT);
         db.persist(wallet);

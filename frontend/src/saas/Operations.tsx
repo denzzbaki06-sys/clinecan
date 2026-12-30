@@ -36,17 +36,21 @@ export function Privacy({project}:{project?:string}){
 type Health={paused:boolean;running:number;queued:number;stale:number;failures:number;unknown_cost:number};
 export function Operations(){
   const [health,set]=useState<Health>();
+  const [issues,setIssues]=useState(0);
   const [error,fail]=useState(false);
   async function load(toggle=false){
     try{
       if(toggle&&health&&confirm(tr("Üretim ve yeni sipariş ayarı değişsin mi?","Change generation and new order availability?")))
         await api("admin/operations",{paused:!health.paused},"PUT");
       set(await api<Health>("admin/operations"));fail(false);
+      const report=await api<{state:string;total:number}[]>("admin/notifications");
+      setIssues(report.filter(r=>["FAILED","UNKNOWN"].includes(r.state)).reduce((sum,r)=>sum+r.total,0));
     }catch{fail(true);}
   }
   return <details onToggle={e=>{if(e.currentTarget.open)void load();}}>
     <summary>{tr("Sistem izleme ve acil durdurma","Monitoring and emergency stop")}</summary>
     {health&&<>
+      <p>{tr("Başarısız veya belirsiz e-posta gönderimleri","Failed or uncertain email attempts")} · {issues}</p>
       <p>{tr("Kuyruk / çalışan / takılan","Queued / running / stale")} · {health.queued} / {health.running} / {health.stale}</p>
       <p>{tr("Son saat hata / bilinmeyen maliyet","Failures last hour / unknown cost")} · {health.failures} / {health.unknown_cost}</p>
       <button onClick={()=>load(true)}>{health.paused?tr("Devam et","Resume"):tr("Üretimi ve yeni siparişleri durdur","Pause generation and new orders")}</button>
@@ -54,4 +58,36 @@ export function Operations(){
     <button onClick={()=>load()}>{tr("Durumu getir","Refresh status")}</button>
     {error&&<p role="alert">{tr("Durum doğrulanamadı.","Status unconfirmed.")}</p>}
   </details>;
+}
+
+type Preferences={language:string;billing:boolean};
+export function Notifications(){
+  const [prefs,set]=useState<Preferences>();
+  const [busy,wait]=useState(false);
+  const [message,show]=useState("");
+  async function sync(save=false){
+    wait(true);show("");
+    try{
+      if(save&&prefs){
+        await api("me/notifications",prefs,"PUT");
+        show(tr("Tercihler güncellendi.","Preferences updated."));
+      }else set(await api<Preferences>("me/notifications"));
+    }catch{show(tr("Tercihler güncellenemedi. Tekrar dene.","Could not update preferences. Try again."))}
+    finally{wait(false)}
+  }
+  return <details onToggle={e=>{if(e.currentTarget.open)void sync()}}>
+    <summary>{tr("Bildirimler","Notifications")}</summary>
+    {prefs&&<>
+      <label>{tr("E-posta dili","Email language")}
+        <select disabled={busy} value={prefs.language} onChange={e=>set({...prefs,language:e.target.value})}>
+          <option value="tr">Türkçe</option><option value="en">English</option>
+        </select>
+      </label>
+      <label><input type="checkbox" disabled={busy} checked={prefs.billing}
+        onChange={e=>set({...prefs,billing:e.target.checked})}/>{tr("Kredi ve iade bildirimleri","Purchase and refund emails")}</label>
+      <p>{tr("Hesap ve güvenlik e-postaları her zaman açık.","Account and security emails are always on.")}</p>
+      <button disabled={busy} onClick={()=>sync(true)}>{tr("Tercihleri uygula","Apply preferences")}</button>
+    </>}
+    <p>{message}</p>
+  </details>
 }
