@@ -46,6 +46,7 @@ class BetaOperations {
         UUID owner=db.queryForObject("select id from account where email=?",UUID.class,user.getName());
         var data=new LinkedHashMap<String,Object>();
         data.put("profile",db.queryForMap("select email,display_name,verified,mail_language,billing_mail from account where id=?",owner));
+        data.put("feedback",db.queryForList("select id,kind,body,state,created_at from beta_feedback where owner=?",owner));
         data.put("wallet",db.queryForMap("select balance,debt from credit_wallet where owner=?",owner));
         data.put("credits",db.queryForList("select kind,amount,balance_after,created_at from credit_transaction where owner=?",owner));
         data.put("orders",db.queryForList("select id,sku,credits,price_kurus,currency,state,created_at from payment_order where owner=?",owner));
@@ -60,7 +61,7 @@ class BetaOperations {
     private UUID authenticate(Principal user,Confirm input,String target){
         UUID owner=WorkspaceQuota.lock(db,user.getName());
         if(!target.equals(input.confirm)||!encoder.matches(input.password,
-                db.queryForObject("select password_hash from account where id=?",String.class,owner)))
+                db.queryForObject("select password_hash from account where id=? for update",String.class,owner)))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if(db.queryForObject("select exists(select 1 from generation where owner=? and state in ('QUEUED','RUNNING'))",Boolean.class,owner))
             throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -92,6 +93,7 @@ class BetaOperations {
             """,Boolean.class,owner,owner,owner)) throw new ResponseStatusException(HttpStatus.CONFLICT);
         for(UUID id:db.queryForList("select id from project where owner=? and not erased",UUID.class,owner)) erase(owner,id);
         db.update("update generation set prompt='[deleted]' where owner=?",owner);
+        db.update("delete from beta_feedback where owner=?",owner);
         db.update("delete from mail_token where owner=?",owner);
         db.update("delete from beta_invite where email=?",user.getName());
         db.update("update account set display_name='Deleted',email=?,password_hash='!',verified=false,session_version=session_version+1 where id=?",

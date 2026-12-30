@@ -1,3 +1,4 @@
+import {BetaHelp,BetaInbox} from "./BetaHelp";
 import {Operations,Privacy,Notifications} from "./Operations";
 import { tr, toggleLanguage, english } from "../locale";
 import { useEffect, useState } from "react";
@@ -129,6 +130,7 @@ export default function Dashboard() {
   return <main className="workspace">
     <header>
       <strong>Cline<span>Can</span></strong>
+      {account && <BetaHelp key={account.email} verified={account.verified} simulation={models?.engine==="SIMULATION"}/> }
       {account && <button disabled={busy} onClick={() => run(async () => {
         await api("logout", {});
         clear();
@@ -169,7 +171,7 @@ export default function Dashboard() {
       {tab === "store" ? <>
         <h2>{account.balance} {tr("kredi","credits")}</h2>
         <Store verified={account.verified} refresh={async () => setAccount(await api<Account>("me"))} />
-      </> : tab === "sales" && account.role === "ADMIN" ? <><Operations /><Finance /><SalesReport /></> : <>
+      </> : tab === "sales" && account.role === "ADMIN" ? <><Operations /><BetaInbox /><Finance /><SalesReport /></> : <>
       {account.role === "ADMIN" && <UsageReport />}
       {!account.verified && <section>
         <h2>{tr("E-posta doğrulama","Email verification")}</h2>
