@@ -54,9 +54,23 @@ class PaymentsTest {
         assertEquals(3,workspace.dashboard(email).balance());
         assertEquals(3,workspace.dashboard(email).history().size());
         assertEquals("REFUNDED",store.orders(email).getFirst().get("state"));
+        assertEquals(List.of("PAID","REFUNDED"),db.queryForList("select kind from mail_delivery where order_id=? order by kind",String.class,id));
         assertThrows(ResponseStatusException.class, () -> store.reverse(other,id,true,"duplicate"));
         assertThrows(org.springframework.dao.DataAccessException.class,
             () -> db.update("delete from payment_event where order_id=?",id));
+    }
+
+    @Test void billingOptOutDoesNotChangeWallet() {
+        var settings=new MailPreferences(db);
+        settings.update(()->email,new MailPreferences.Settings("en",false));
+        UUID id=store.create(email,"START",UUID.randomUUID()).id();
+        store.confirm(email,id);
+        store.refund(other,id);
+        settings.update(()->email,new MailPreferences.Settings("tr",true));
+        assertEquals(List.of("SKIPPED","SKIPPED"),db.queryForList(
+            "select state from mail_delivery where order_id=?",String.class,id));
+        assertEquals(3,workspace.dashboard(email).balance());
+        assertTrue(settings.get(()->other).billing());
     }
 
     @Test void chargebackAfterSpendOffsetsFutureCredits() {

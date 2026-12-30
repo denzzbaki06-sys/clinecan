@@ -29,9 +29,25 @@ class SaasTest {
     org.springframework.mail.javamail.JavaMailSender sender;
 
     String code() {
-        var capture = org.mockito.ArgumentCaptor.forClass(org.springframework.mail.SimpleMailMessage.class);
+        var capture = org.mockito.ArgumentCaptor.forClass(jakarta.mail.internet.MimeMessage.class);
         org.mockito.Mockito.verify(sender, org.mockito.Mockito.atLeastOnce()).send(capture.capture());
-        return capture.getValue().getText().lines().toList().getLast();
+        try {
+            var parts=(jakarta.mail.Multipart)capture.getValue().getContent();
+            return parts.getBodyPart(0).getContent().toString().lines().toList().getLast();
+        } catch(Exception e){throw new AssertionError(e);}
+    }
+
+    @Test void mailThrottleAndFailure() {
+        UUID owner=verified();
+        org.mockito.Mockito.doThrow(new org.springframework.mail.MailSendException("offline")).when(sender)
+            .send(org.mockito.ArgumentMatchers.any(jakarta.mail.internet.MimeMessage.class));
+        mail.send(email,AccountMail.Purpose.RESET);
+        mail.send(email,AccountMail.Purpose.RESET);
+        assertEquals("FAILED",db.queryForObject("select state from mail_delivery where owner=?",String.class,owner));
+        assertEquals(0,db.queryForObject("select count(*) from mail_token where owner=?",Integer.class,owner));
+        for(String kind:List.of("VERIFY","RESET","SECURITY","WELCOME","PAID","REFUNDED","CHARGEBACK")){
+            assertNotEquals(MailTemplate.render(kind,true,20),MailTemplate.render(kind,false,20));
+        }
     }
 
     UUID verified() {

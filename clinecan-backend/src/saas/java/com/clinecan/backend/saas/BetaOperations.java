@@ -45,7 +45,7 @@ class BetaOperations {
     ResponseEntity<Map<String,Object>> export(Principal user){
         UUID owner=db.queryForObject("select id from account where email=?",UUID.class,user.getName());
         var data=new LinkedHashMap<String,Object>();
-        data.put("profile",db.queryForMap("select email,display_name,verified from account where id=?",owner));
+        data.put("profile",db.queryForMap("select email,display_name,verified,mail_language,billing_mail from account where id=?",owner));
         data.put("wallet",db.queryForMap("select balance,debt from credit_wallet where owner=?",owner));
         data.put("credits",db.queryForList("select kind,amount,balance_after,created_at from credit_transaction where owner=?",owner));
         data.put("orders",db.queryForList("select id,sku,credits,price_kurus,currency,state,created_at from payment_order where owner=?",owner));

@@ -14,7 +14,17 @@ from shutil import which
 from playwright.sync_api import sync_playwright, expect
 
 # Local SMTP sink, never sends mail or logs a token.
-codes = Queue()
+messages = Queue()
+address = ""
+
+def receive(title, language):
+    mail = messages.get(timeout=70)
+    assert str(mail["Subject"]) == "ClineCan · " + title
+    html = mail.get_body(preferencelist=("html",)).get_content()
+    assert '<html lang="' + language + '">' in html and "#e89b5b" in html
+    text = mail.get_body(preferencelist=("plain",)).get_content()
+    assert title in text
+    return text.strip().splitlines()[-1]
 
 
 class Inbox(StreamRequestHandler):
@@ -34,7 +44,8 @@ class Inbox(StreamRequestHandler):
                 else:
                     return
                 mail = message_from_bytes(bytes(data), policy=policy.default)
-                codes.put(mail.get_content().strip().splitlines()[-1])
+                if str(mail["To"]).lower() == address.lower():
+                    messages.put(mail)
             self.wfile.write(b"250 OK\r\n")
 
 
@@ -63,9 +74,15 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
         page.get_by_label("Beta davet kodu").fill(code)
     page.get_by_text("Kaydol").click()
     expect(page.get_by_role("heading", name="3 kredi")).to_be_visible(timeout=18000)
-    page.get_by_label("Doğrulama kodu").fill(codes.get(timeout=5))
+    page.get_by_label("Doğrulama kodu").fill(receive("E-postanı doğrula","tr"))
     page.get_by_text("Doğrula", exact=True).click()
     expect(page.get_by_label("Doğrulama kodu")).not_to_be_visible()
+    receive("ClineCan’e hoş geldin","tr")
+    page.get_by_text("Bildirimler",exact=True).click()
+    page.get_by_label("E-posta dili").select_option("en")
+    page.get_by_text("Tercihleri uygula").click()
+    expect(page.get_by_text("Tercihler güncellendi.")).to_be_visible()
+    page.get_by_text("Bildirimler",exact=True).click()
     page.get_by_label("Adın").fill("Deniz")
     page.get_by_text("Kaydet").click()
     expect(page.get_by_text("Merhaba, Deniz")).to_be_visible()
@@ -173,6 +190,7 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
         page.get_by_text("Test ödemesini onayla").click()
         expect(page.get_by_role("heading", name="22 kredi", exact=True)).to_be_visible()
         expect(page.get_by_text("Ödendi", exact=True)).to_be_visible()
+        receive("Test purchase confirmed","en")
         page.get_by_text("Çalışma alanı", exact=True).click()
         page.get_by_role("combobox", name="Uygulama türü").select_option("full")
         page.get_by_label("Proje fikri").fill("Full stack tasks")
@@ -199,9 +217,10 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     page.get_by_text("Şifremi unuttum").click()
     page.get_by_label("Kayıtlı adres").fill(address)
     page.get_by_text("Sıfırlama kodu gönder").click()
-    page.get_by_label("Sıfırlama kodu", exact=True).fill(codes.get(timeout=5))
+    page.get_by_label("Sıfırlama kodu", exact=True).fill(receive("Reset your password","en"))
     page.get_by_label("Yeni şifre").fill(token_urlsafe(24))
     page.get_by_text("Şifremi değiştir").click()
     expect(page.get_by_role("status")).to_contain_text("Şifren değiştirildi")
+    receive("Password changed","en")
     browser.close()
     inbox.shutdown()

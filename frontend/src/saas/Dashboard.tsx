@@ -1,4 +1,4 @@
-import {Operations,Privacy} from "./Operations";
+import {Operations,Privacy,Notifications} from "./Operations";
 import { tr, toggleLanguage, english } from "../locale";
 import { useEffect, useState } from "react";
 import { api, ApiError, type Account, type Project } from "./api";
@@ -104,7 +104,7 @@ export default function Dashboard() {
     const email = String(data.get("email")).trim();
     const password = String(data.get("password"));
     if (register) {
-      await api("register", { email, password, name: data.get("name"), invitation: data.get("invitation") || null });
+      await api("register", { email, password, language:english?"en":"tr", name: data.get("name"), invitation: data.get("invitation") || null });
       setRegister(false);
     }
     await api("login", new URLSearchParams({ email, password }));
@@ -283,7 +283,7 @@ export default function Dashboard() {
               <label>{tr("Adın","Name")}<input name="name" defaultValue={account.name} required maxLength={80} /></label>
               <button disabled={busy}>{tr("Kaydet","Save")}</button>
             </form>
-            <Privacy />
+            <Notifications /><Privacy />
           </section>
         </div>
       </div>

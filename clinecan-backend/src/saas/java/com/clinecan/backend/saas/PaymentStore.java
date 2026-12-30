@@ -43,6 +43,12 @@ class PaymentStore {
 
     private void event(UUID id, String kind, UUID actor, String reference) {
         db.update("insert into payment_event(order_id,kind,actor,reference) values (?,?,?,?)", id, kind, actor, reference);
+        if (Set.of("PAID","REFUNDED","CHARGEBACK").contains(kind))
+            db.update("""
+                insert into mail_delivery(owner,kind,order_id,credits,state)
+                select p.owner,?,p.id,p.credits,case when a.billing_mail then 'QUEUED' else 'SKIPPED' end
+                from payment_order p join account a on a.id=p.owner where p.id=?
+                """,kind,id);
     }
 
     Map<String,Object> catalog() {

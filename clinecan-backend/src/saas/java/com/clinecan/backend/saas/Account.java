@@ -8,6 +8,8 @@ class Account {
     @Id UUID id;
     String email;
     String displayName;
+    String mailLanguage = "tr";
+    boolean billingMail = true;
     String passwordHash;
     String role;
     boolean verified;
