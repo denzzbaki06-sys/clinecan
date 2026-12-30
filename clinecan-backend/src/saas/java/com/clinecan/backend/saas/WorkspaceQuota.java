@@ -12,9 +12,9 @@ final class WorkspaceQuota {
 
     static boolean fits(JdbcTemplate db, UUID owner, long extra, boolean admission) {
         return db.queryForObject("""
-            select (select count(*) from project where owner=?) +
+            select (select count(*) from project where owner=? and not erased) +
                    (case when ? then (select count(*) from generation where owner=? and state in ('QUEUED','RUNNING')) else 0 end) < ?
-               and coalesce((select sum(octet_length(files)) from project where owner=?),0) +
+               and coalesce((select sum(octet_length(files)) from project where owner=? and not erased),0) +
                    coalesce((select sum(octet_length(v.files)) from project_version v
                              join project p on p.id=v.project_id where p.owner=?),0) + ? <= ?
             """, Boolean.class,owner,admission,owner,admission||extra>0?PROJECTS:PROJECTS+1,owner,owner,extra,BYTES);

@@ -22,7 +22,7 @@ class SecurityConfig {
     @Bean
     UserDetailsService accounts(EntityManager db) {
         return input -> {
-            Account account = db.createQuery("from Account where email = :email", Account.class)
+            Account account = db.createQuery("from Account where passwordHash <> '!' and email = :email", Account.class)
                     .setParameter("email", Workspace.normalize(input)).getResultList().stream().findFirst()
                     .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
             return new SessionVersion.Principal(account);

@@ -39,7 +39,7 @@ class ProjectEditor {
     Document load(Principal user, @PathVariable UUID id) {
         return db.query("""
             select p.revision,p.files from project p join account a on p.owner=a.id
-            where p.id=? and a.email=?
+            where not p.erased and p.id=? and a.email=?
             """, (r,i) -> new Document(r.getLong(1), List.of(json.readValue(r.getString(2),GeneratedFile[].class))),
             id,user.getName()).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
@@ -55,9 +55,9 @@ class ProjectEditor {
         WorkspaceQuota.lock(db,user.getName());
         var doc=load(user,id);
         if (doc.revision()!=fork.revision()) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        if (fork.model()==ModelRate.DEMO || doc.files().stream().noneMatch(f->f.path().equals("index.html"))
-                || doc.files().stream().anyMatch(f->!Set.of("index.html","style.css","app.js","server.mjs").contains(f.path())))
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+        if (fork.model()==ModelRate.DEMO) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+        try { ModelFiles.validate(doc.files()); }
+        catch(RuntimeException invalid) { throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY); }
         var job=queue.enqueue(user.getName(),fork.requestId(),fork.instruction(),fork.model(),fork.quote());
         if ("OPENAI".equals(job.engine()) && !providerEdits)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -67,6 +67,20 @@ class ProjectEditor {
             where edit_source.project_id=excluded.project_id and edit_source.revision=excluded.revision
             """,job.id(),id,doc.revision())!=1) throw new ResponseStatusException(HttpStatus.CONFLICT);
         return job;
+    }
+
+    record Candidate(UUID id,long revision,String engine,String instruction) {}
+
+    @GetMapping("/candidates")
+    List<Candidate> candidates(Principal user,@PathVariable UUID id){
+        load(user,id);
+        return db.query("""
+            select g.project_id,e.revision,g.engine,g.prompt from edit_source e
+            join generation g on g.id=e.job join account a on a.id=g.owner
+            join project p on p.id=g.project_id and p.owner=g.owner
+            where e.project_id=? and a.email=? and g.state='COMPLETED' and not p.erased
+            and p.revision=0 order by g.finished_at desc limit 10
+            """,(r,i)->new Candidate(r.getObject(1,UUID.class),r.getLong(2),r.getString(3),r.getString(4)),id,user.getName());
     }
 
     record Change(@NotNull @PositiveOrZero Long revision, @NotBlank @Size(max=500) String instruction,
@@ -130,7 +144,7 @@ class ProjectEditor {
         return new Document(original.revision+1,change.files);
     }
 
-    private static boolean safePath(String path, Set<String> paths) {
+    static boolean safePath(String path, Set<String> paths) {
         return path.matches("[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*")
             && !path.endsWith(".") && !path.contains("./") && paths.add(path.toLowerCase(Locale.ROOT));
     }

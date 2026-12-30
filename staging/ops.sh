@@ -52,7 +52,21 @@ SQL
     db createdb -U stage "$target"
     trap 'db dropdb -U stage "$target"' EXIT
     db pg_restore -U stage --exit-on-error --no-owner -d "$target" <"${2:?Dump path required}"
-    db psql -U stage -d "$target" -v ON_ERROR_STOP=1 -c 'select count(*) from account; select count(*) from credit_wallet; select count(*) from beta_invite;'
+    db psql -U stage -d "$target" -v ON_ERROR_STOP=1 <<'SQL'
+select count(*) from account;
+select count(*) from credit_wallet;
+select count(*) from beta_invite;
+do $$
+begin
+  if exists (
+    select 1 from credit_wallet w left join credit_transaction t on t.owner=w.owner
+    group by w.owner having w.balance-w.debt <> coalesce(sum(t.amount),0)
+  ) or exists (
+    select 1 from account a left join credit_wallet w on w.owner=a.id where w.owner is null
+  ) then raise exception 'Restored wallet reconciliation failed';
+  end if;
+end $$;
+SQL
     ;;
   *) echo "Usage: $0 init | invite EMAIL | check | backup | restore-test DUMP" >&2; exit 2;;
 esac

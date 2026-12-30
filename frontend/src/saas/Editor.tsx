@@ -1,3 +1,5 @@
+import {checkCandidate} from "./review";
+import {Privacy} from "./Operations";
 import Github from "./Github";
 import {english as en,toggleLanguage} from "../locale";
 import { useState, useEffect, useEffectEvent, useRef } from "react";
@@ -41,8 +43,8 @@ async function preview(files: GeneratedFile[]) {
     [preact,hooks,script].map(text => "<script>" + text.replace(/<\/script/gi, "<\\/script") + "\n</script>").join("");
 }
 
-export default function Editor({id, initial,quote,balance,refresh}: {id: string; initial: Document;
-    quote?:{tier:string;estimated:number;credits:number};balance:number;refresh:()=>Promise<void>}) {
+export default function Editor({id, initial,quote,balance,refresh,engine,projects}: {id: string; initial: Document;
+    engine?:string; projects:number; quote?:{tier:string;estimated:number;credits:number};balance:number;refresh:()=>Promise<void>}) {
   const [doc, setDoc] = useState(initial);
   const [path, setPath] = useState(()=>{
     try {
@@ -141,9 +143,34 @@ export default function Editor({id, initial,quote,balance,refresh}: {id: string;
     } catch {setMessage(t("Komut uygulanamadı. Hedef dosyayı veya sözdizimini kontrol et.","Check the target file or syntax."));} finally {setBusy(false);}
   }
 
+  type Candidate={id:string;revision:number;engine:string;instruction:string};
+  const [candidates,setCandidates]=useState<Candidate[]>([]);
+  useEffect(()=>{
+    let active=true;
+    api<Candidate[]>("projects/"+id+"/candidates").then(rows=>{if(active)setCandidates(rows);})
+      .catch(()=>{if(active)setMessage(t("Adaylar yüklenemedi.","Candidates unavailable."));});
+    return ()=>{active=false;};
+  },[id,projects]);
+  async function review(candidate:Candidate){
+    setBusy(true);
+    try{
+      const next=await api<Document>("projects/"+candidate.id+"/editor");
+      if(next.revision!==0||candidate.revision!==doc.revision)throw Error();
+      const {transform}=await import("sucrase");
+      const {checked,repaired}=checkCandidate(next.files,file=>transform(file.content,{
+        transforms:file.path.endsWith(".ts")?["typescript"]:["typescript","jsx"]
+      }));
+      propose({next:checked,text:candidate.instruction});
+      setMessage(repaired?t("Yerel onarım önerisi: ","Local repair suggestion: ")+repaired:
+        t("Kabul etmeden önce değişiklikleri incele.","Review changes before accepting."));
+    }catch{setMessage(t("Aday değişmiş veya sözdizimi geçersiz. Kaynak korundu.","Candidate changed or invalid syntax. Source preserved."));}
+    finally{setBusy(false);}
+  }
+
   const candidateKey=useRef({params:"",key:""});
   async function fork(){
     if(!quote)return;
+    if(engine==="OPENAI"&&!confirm(t("Proje kodu ve son sohbetler OpenAI ile paylaşılacak. En fazla ","Project source and recent chat will be sent to OpenAI. Maximum credits: ")+quote.credits))return;
     const params=JSON.stringify([doc.revision,command,quote]);
     if(candidateKey.current.params!==params)candidateKey.current={params,key:crypto.randomUUID()};
     setBusy(true);
@@ -188,8 +215,9 @@ export default function Editor({id, initial,quote,balance,refresh}: {id: string;
         <details key={f.path} open><summary>{f.path}</summary>
           <pre>{compare(doc.files.filter(old=>old.path===f.path),[f])}</pre>
         </details>)}
+      <button disabled={busy} onClick={async()=>{try{setFrame(await preview(proposal.next));}catch{setMessage(t("Öneri derlenemedi.","Proposal failed to compile."));}}}>{t("Öneriyi önizle","Preview proposal")}</button>
       <button disabled={busy} onClick={()=>commit(proposal.next,"💬 "+proposal.text)}>{t("Kabul et","Accept")}</button>
-      <button disabled={busy} onClick={()=>propose(undefined)}>{t("Reddet","Reject")}</button>
+      <button disabled={busy} onClick={()=>{propose(undefined);setFrame("");}}>{t("Reddet","Reject")}</button>
     </div>}
     {undo && <button disabled={locked} onClick={()=>commit(undo.files,"↩ v"+undo.revision)}>{t("Öneriyi geri al","Undo proposal")}</button>}
     {error && <p role="alert">{t("Sözdizimi hatası.","Syntax error.")}
@@ -217,9 +245,13 @@ export default function Editor({id, initial,quote,balance,refresh}: {id: string;
       <small>{t("Başlık: Atlas · mavi arka plan · iletişim ekle · FAQ","Title: Atlas · blue background · add contact · FAQ")}</small>
       <input aria-label={t("Komut","Command")} value={command} maxLength={480} onChange={e=>setCommand(e.target.value)}/>
       <button disabled={locked||!command.trim()} onClick={()=>apply(command.trim())}>{t("Uygula","Apply")}</button>
-      {quote&&files.some(f=>f.path==="index.html")&&files.every(f=>["index.html","style.css","app.js","server.mjs"].includes(f.path))&&
-        <details><summary>{t("Ayrı aday proje · Ölçümlü simülasyon","Separate candidate · Metered simulation")}</summary>
-          <p>{quote.tier} · {t("Tahmini","Estimate")} {quote.estimated} · {t("En fazla","Maximum")} {quote.credits} {t("test kredisi","test credits")}</p>
+      {candidates.filter(c=>c.revision===doc.revision).map(c=><button key={c.id} disabled={locked} onClick={()=>review(c)}>
+        {t("Adayı incele","Review candidate")} · {c.engine==="OPENAI"?"OpenAI":t("Simülasyon","Simulation")} · {c.instruction}
+      </button>)}
+      {quote&&error&&<button disabled={locked} onClick={()=>setCommand(t("Sözdizimi hatasını analiz et ve yalnızca gerekli dosyaları onar: ","Analyze syntax error and repair only affected files: ")+path)}>{t("Onarım isteği hazırla","Prepare repair request")}</button>}
+      {quote&&
+        <details><summary>{engine==="OPENAI"?t("OpenAI · Ücretli aday","OpenAI · Paid candidate"):t("Ayrı aday proje · Ölçümlü simülasyon","Separate candidate · Metered simulation")}</summary>
+          <p>{quote.tier} · {t("Tahmini","Estimate")} {quote.estimated} · {t("En fazla","Maximum")} {quote.credits} {engine==="OPENAI"?t("kredi","credits"):t("test kredisi","test credits")}</p>
           <button disabled={locked||balance<quote.credits||!command.trim()} onClick={fork}>{t("Kredi ayır ve kopya üret","Reserve credits and generate copy")}</button>
         </details>}
       <p>{t("Referans görsel","Reference image")} · PNG ≤ 1 MB · 2048 × 2048</p>
@@ -262,5 +294,6 @@ export default function Editor({id, initial,quote,balance,refresh}: {id: string;
         <button disabled={locked} onClick={()=>commit(prior.files,"↩ v"+prior.revision)}>{t("Geri yükle","Restore")} v{prior.revision}</button></>}
     </details>
     <Github id={id} locked={locked}/>
+    {!locked&&<Privacy project={id}/>}
   </div>;
 }

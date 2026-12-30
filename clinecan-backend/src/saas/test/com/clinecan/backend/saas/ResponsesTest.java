@@ -72,4 +72,61 @@ class ResponsesTest {
             }
         }
     }
+
+    private OpenAiResponses reply(String status,List<GeneratedFile> files){
+        return new OpenAiResponses((path,body)->{
+            if(!path.isEmpty())return StructuredJson.MAPPER.readTree("{\"input_tokens\":100}");
+            return StructuredJson.MAPPER.valueToTree(Map.of("status",status,"model",ECONOMY.model,
+                "usage",Map.of("input_tokens",100,"output_tokens",200,"input_tokens_details",Map.of("cached_tokens",10)),
+                "output",List.of(Map.of("type","message","content",List.of(Map.of("type","output_text",
+                    "text",StructuredJson.MAPPER.writeValueAsString(Map.of("files",files))))))));
+        });
+    }
+
+    @Test void manifestAndIncrementalChange(){
+        var source=List.of(new GeneratedFile("index.html","<main>Hi</main>"),new GeneratedFile("style.css","body{}"),
+            new GeneratedFile("app.js","import './src/tasks.js'"),new GeneratedFile("src/tasks.js","export const tasks=[]"),
+            new GeneratedFile("data/items.json","[]"),new GeneratedFile("README.md","notes"));
+        assertEquals(source,reply("completed",source).generate("demo",ECONOMY).response().files());
+        var change=new GeneratedFile("src/tasks.js","export const tasks=[1]");
+        var updated=reply("completed",List.of(change)).generate("edit",ECONOMY,source);
+        assertEquals(6,updated.response().files().size());
+        assertEquals(change,updated.response().files().get(3));
+        assertEquals(source.getFirst(),updated.response().files().getFirst());
+        assertEquals(10,updated.cached());
+    }
+
+    @Test void unsafeOrPartialOutputRetainsUsageWithoutProject(){
+        var entry=new GeneratedFile("index.html","<main/>");
+        for(var bad:List.of(new GeneratedFile("../app.js","x"),new GeneratedFile(".env","x"),
+            new GeneratedFile("data.json","{"),new GeneratedFile("INDEX.html","duplicate"),
+            new GeneratedFile("package.json","{\"scripts\":{\"postinstall\":\"x\"}}"),
+            new GeneratedFile("run.sh","x"))){
+            var result=reply("completed",List.of(entry,bad)).generate("unsafe",ECONOMY);
+            assertNull(result.response());
+            assertTrue(result.providerMicros()>0);
+        }
+        var partial=reply("incomplete",List.of(entry)).generate("cut",ECONOMY);
+        assertNull(partial.response());
+        assertEquals(200,partial.output());
+    }
+
+    @Test void githubAppOfflineHandshake() throws Exception {
+        var callback=java.net.URI.create("https://test.invalid/api/saas/github/callback");
+        var app=new GithubAuthorization("test-client",callback);
+        var session=new org.springframework.mock.web.MockHttpSession();
+        var project=UUID.randomUUID();
+        String url=app.begin(session,"user",project,1).toString();
+        assertFalse(url.contains("scope="));
+        var state=UUID.fromString(url.split("state=")[1].split("&")[0]);
+        GithubAuthorization.Exchange fake=(code,verifier,redirect)->{
+            assertEquals(callback,redirect);
+            assertFalse(url.contains(verifier));
+            assertEquals(64,verifier.length());
+            return 123;
+        };
+        assertEquals(123,app.finish(session,"user",project,1,state,"testcode",fake));
+        assertThrows(SecurityException.class,()->app.finish(session,"user",project,1,state,"testcode",fake));
+        assertThrows(IllegalArgumentException.class,()->new GithubAuthorization("test-client",java.net.URI.create("http://localhost")));
+    }
 }

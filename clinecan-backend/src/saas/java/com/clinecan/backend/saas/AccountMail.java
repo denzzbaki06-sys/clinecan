@@ -59,7 +59,7 @@ class AccountMail {
         String hash = digest(token);
         int changed = db.update("""
             insert into mail_token(owner,purpose,digest,expires_at)
-            select id,?,?,now()+interval '15 minutes' from account where email=? and (?='RESET' or not verified)
+            select id,?,?,now()+interval '15 minutes' from account where email=? and password_hash<>'!' and (?='RESET' or not verified)
             on conflict(owner,purpose) do update set digest=excluded.digest, expires_at=excluded.expires_at
             where mail_token.expires_at <= now()+interval '14 minutes'
             """, purpose.name(), hash, email, purpose.name());

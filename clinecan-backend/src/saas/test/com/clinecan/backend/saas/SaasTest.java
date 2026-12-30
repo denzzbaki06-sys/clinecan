@@ -364,6 +364,7 @@ class SaasTest {
         assertEquals("COMPLETED",done.state());
         assertTrue(done.charged()>0 && done.charged()<=job.reserved());
         assertNotEquals(id,done.projectId());
+        assertEquals(done.projectId(),editor.candidates(()->email,id).getFirst().id());
         assertTrue(editor.load(()->email,done.projectId()).files().getFirst().content().contains("Add help"));
         assertEquals(initial,editor.load(()->email,id).files());
         long start=System.nanoTime();
@@ -375,5 +376,35 @@ class SaasTest {
         assertFalse(WorkspaceQuota.fits(db,owner,WorkspaceQuota.BYTES,true));
         for(int i=2;i<50;i++) db.update("insert into project(id,owner,request_id,name,prompt,files,created_at) values(?,?,?,'x','x','[]',now())",UUID.randomUUID(),owner,UUID.randomUUID());
         assertEquals(507,assertThrows(ResponseStatusException.class,()->queue.enqueue(email,UUID.randomUUID(),"blocked")).getStatusCode().value());
+    }
+
+    @Autowired BetaOperations ops;
+
+    @Test void pausedQueueAndPrivacyLifecycle(){
+        UUID owner=verified();
+        queue.enqueue(email,UUID.randomUUID(),"private");
+        ops.pause(new BetaOperations.Pause(true));
+        try{
+            assertThrows(ResponseStatusException.class,()->queue.enqueue(email,UUID.randomUUID(),"stop"));
+            assertTrue(queue.claim().isEmpty());
+            assertEquals(3,service.dashboard(email).balance());
+            assertEquals(0,queue.list(email).getFirst().charged());
+            assertEquals(true,ops.monitor().get("paused"));
+        } finally {ops.pause(new BetaOperations.Pause(false));}
+        queue.enqueue(email,UUID.randomUUID(),"task manager");
+        new GenerationWorker(queue,provider).tick();
+        UUID id=service.dashboard(email).projects().getFirst().id();
+        var data=json.writeValueAsString(ops.export(()->email).getBody());
+        assertTrue(data.contains(id.toString()));
+        assertFalse(data.contains("password_hash"));
+        assertThrows(ResponseStatusException.class,()->ops.remove(()->email,id,new BetaOperations.Confirm("invalid",id.toString())));
+        ops.remove(()->email,id,new BetaOperations.Confirm(password,id.toString()));
+        assertTrue(service.dashboard(email).projects().isEmpty());
+        assertThrows(ResponseStatusException.class,()->editor.load(()->email,id));
+        var session=new org.springframework.mock.web.MockHttpSession();
+        ops.close(()->email,new BetaOperations.Confirm(password,"DELETE"),session);
+        assertTrue(session.isInvalid());
+        assertEquals(0,db.queryForObject("select count(*) from account where email=?",Integer.class,email));
+        assertTrue(db.queryForObject("select count(*) from credit_transaction where owner=?",Integer.class,owner)>0);
     }
 }

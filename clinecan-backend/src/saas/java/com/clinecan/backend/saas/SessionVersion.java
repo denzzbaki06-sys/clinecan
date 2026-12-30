@@ -12,9 +12,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 final class SessionVersion extends OncePerRequestFilter {
     static final class Principal extends User {
         final long version;
+        final java.util.UUID owner;
         Principal(Account account) {
             super(account.email, account.passwordHash, AuthorityUtils.createAuthorityList("ROLE_" + account.role));
-            version = account.sessionVersion;
+            owner = account.id; version = account.sessionVersion;
         }
     }
 
@@ -29,8 +30,8 @@ final class SessionVersion extends OncePerRequestFilter {
             throws ServletException, IOException {
         var auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof Principal principal &&
-                !db.queryForObject("select exists(select 1 from account where email=? and session_version=?)",
-                        Boolean.class, principal.getUsername(), principal.version)) {
+                !db.queryForObject("select exists(select 1 from account where id=? and email=? and session_version=?)",
+                        Boolean.class,principal.owner, principal.getUsername(), principal.version)) {
             SecurityContextHolder.clearContext();
             var session = request.getSession(false);
             if (session != null) session.invalidate();
