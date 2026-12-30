@@ -23,9 +23,12 @@ class Finance {
         this.ai=ai;
     }
 
+    @Value("${saas.edits.allow-provider:false}")
+    private boolean edits;
+
     @GetMapping("/models")
     Map<String,Object> models() {
-        return Map.of("engine",ai.enabled() ? "OPENAI" : "SIMULATION","options",ModelRate.options(db));
+        return Map.of("edits",!ai.enabled()||edits,"engine",ai.enabled() ? "OPENAI" : "SIMULATION","options",ModelRate.options(db));
     }
 
     @GetMapping("/admin/pricing")

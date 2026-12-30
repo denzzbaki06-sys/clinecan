@@ -59,7 +59,7 @@ public class Workspace {
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Dashboard dashboard(String email) {
         Account user = account(email);
-        var projects = db.createQuery("from Project where owner = :owner order by createdAt desc", Project.class)
+        var projects = db.createQuery("from Project where erased=false and owner = :owner order by createdAt desc", Project.class)
                 .setParameter("owner", user.id).getResultList().stream().map(Project::summary).toList();
         var history = db.createQuery("from CreditTransaction where owner = :owner order by createdAt desc", CreditTransaction.class)
                 .setParameter("owner", user.id).getResultList().stream().map(CreditTransaction::entry).toList();
@@ -69,7 +69,7 @@ public class Workspace {
 
     @Transactional(readOnly = true)
     public String files(String email, UUID id) {
-        return db.createQuery("select files from Project where id = :id and owner = :owner", String.class)
+        return db.createQuery("select files from Project where erased=false and id = :id and owner = :owner", String.class)
                 .setParameter("id", id).setParameter("owner", account(email).id).getResultList().stream()
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }

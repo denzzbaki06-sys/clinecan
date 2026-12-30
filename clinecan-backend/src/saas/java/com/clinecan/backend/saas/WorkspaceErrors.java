@@ -8,7 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Profile("saas")
 @Order(0)
-@RestControllerAdvice(assignableTypes = {WorkspaceController.class, PaymentController.class, ProjectEditor.class, Finance.class})
+@RestControllerAdvice(assignableTypes = {WorkspaceController.class, PaymentController.class, ProjectEditor.class, Finance.class, BetaOperations.class, GithubPreview.class})
 class WorkspaceErrors {
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<Void> status(ResponseStatusException error) {

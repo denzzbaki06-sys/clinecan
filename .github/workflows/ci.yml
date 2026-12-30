@@ -121,6 +121,7 @@ jobs:
           docker build -t clinecan-sandbox:phase3 sandbox
           python scripts/isolated-export.py "$FULLSTACK_ARCHIVE"
           python scripts/isolated-export.py "$FULLSTACK_ARCHIVE.sql.zip"
+          python scripts/local-preview.py "$FULLSTACK_ARCHIVE.sql.zip" "$RUNNER_TEMP/sql-preview.png"
 
   private-stage:
     runs-on: ubuntu-latest

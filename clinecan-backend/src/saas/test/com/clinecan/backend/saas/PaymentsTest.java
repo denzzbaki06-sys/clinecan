@@ -62,7 +62,13 @@ class PaymentsTest {
     @Test void chargebackAfterSpendOffsetsFutureCredits() {
         UUID id = store.create(email,"START",UUID.randomUUID()).id();
         store.confirm(email,id);
-        db.update("update credit_wallet set balance=2 where owner=(select id from account where email=?)",email);
+        UUID owner=db.queryForObject("select id from account where email=?",UUID.class,email);
+        tx.executeWithoutResult(status->{
+            UUID project=UUID.randomUUID();
+            db.update("insert into project(id,owner,request_id,name,prompt,files,created_at) values(?,?,?,'fixture','fixture','[]',now())",
+                project,owner,UUID.randomUUID());
+            ledger.post(owner,"PROJECT",-21,null,project,null);
+        });
         store.reverse(other,id,true,id.toString());
         store.reverse(other,id,true,id.toString());
         assertEquals(0,workspace.dashboard(email).balance());
@@ -71,6 +77,7 @@ class PaymentsTest {
         store.confirm(email,store.create(email,"START",UUID.randomUUID()).id());
         assertEquals(2,workspace.dashboard(email).balance());
         assertEquals(0,workspace.dashboard(email).debt());
+        assertEquals(2L,db.queryForObject("select sum(amount) from credit_transaction where owner=?",Long.class,owner));
     }
 
     @Test void webhookReplayAndUncertainRefund() throws Exception {

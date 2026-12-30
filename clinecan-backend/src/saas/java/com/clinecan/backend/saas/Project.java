@@ -8,6 +8,7 @@ import java.util.UUID;
 class Project {
     @Id UUID id;
     UUID owner;
+    boolean erased;
     UUID requestId;
     String name;
     String prompt;

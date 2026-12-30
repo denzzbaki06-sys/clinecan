@@ -1,0 +1,24 @@
+# Optional overlay for a separately approved SMTP integration test.
+services:
+  api:
+    networks: [private, smtp-egress]
+    environment:
+      SPRING_MAIL_HOST: ${SMTP_HOST:?Set approved SMTP host}
+      SPRING_MAIL_PORT: "587"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_CHECKSERVERIDENTITY: "true"
+      SAAS_MAIL_FROM: ${SMTP_FROM:?Set verified sender}
+    secrets:
+      - source: smtp-user
+        target: spring.mail.username
+      - source: smtp-password
+        target: spring.mail.password
+networks:
+  smtp-egress: {}
+secrets:
+  smtp-user:
+    file: ${STAGE_SECRETS:?Set STAGE_SECRETS}/smtp-user
+  smtp-password:
+    file: ${STAGE_SECRETS:?Set STAGE_SECRETS}/smtp-password

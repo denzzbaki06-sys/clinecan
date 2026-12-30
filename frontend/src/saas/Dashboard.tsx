@@ -1,3 +1,4 @@
+import {Operations,Privacy} from "./Operations";
 import { tr, toggleLanguage, english } from "../locale";
 import { useEffect, useState } from "react";
 import { api, ApiError, type Account, type Project } from "./api";
@@ -14,6 +15,8 @@ const states = {
   FAILED: tr("Başarısız · Kredi iade edildi","Failed · Credits refunded"), CANCELLED: tr("İptal edildi · Kredi iade edildi","Cancelled · Credits refunded"),
 };
 const failureText: Record<string, string> = {
+  LEASE_TIMEOUT:tr("İşlem süresi doldu. Rezervasyon kaldırıldı.","Job expired. Hold released."),
+  OUTSIDE_QUOTE:tr("Kullanım teklif sınırını aştı. Kredi alınmadı.","Usage exceeded quote. No credits charged."),
   STORAGE_LIMIT:tr("Depolama sınırı doldu.","Storage quota reached."),
   INPUT_LIMIT: tr("İstek çok uzun. Metni kısaltarak yeniden dene.","Input too long. Shorten your request and retry."),
   TIMEOUT: tr("Yanıt süresi doldu. Kredi iade edildi.","Timed out. Credits refunded."),
@@ -40,7 +43,7 @@ export default function Dashboard() {
   const [kind,setKind] = useState("web");
   const [requestId, setRequestId] = useState("");
   const [doc, setDoc] = useState<Document>();
-  const [models,setModels] = useState<{engine:string; options:{tier:string; model:string; credits:number; estimated:number; maxOutput:number}[]}>();
+  const [models,setModels] = useState<{engine:string; edits:boolean; options:{tier:string; model:string; credits:number; estimated:number; maxOutput:number}[]}>();
   const [tier,setTier] = useState("ECONOMY");
   const option = models?.options.find(model => model.tier === tier);
   useEffect(() => {
@@ -166,7 +169,7 @@ export default function Dashboard() {
       {tab === "store" ? <>
         <h2>{account.balance} {tr("kredi","credits")}</h2>
         <Store verified={account.verified} refresh={async () => setAccount(await api<Account>("me"))} />
-      </> : tab === "sales" && account.role === "ADMIN" ? <><Finance /><SalesReport /></> : <>
+      </> : tab === "sales" && account.role === "ADMIN" ? <><Operations /><Finance /><SalesReport /></> : <>
       {account.role === "ADMIN" && <UsageReport />}
       {!account.verified && <section>
         <h2>{tr("E-posta doğrulama","Email verification")}</h2>
@@ -221,7 +224,7 @@ export default function Dashboard() {
               onClick={() => run(generate)}>{tr("Proje oluştur","Create project")}</button>
             {option && account.balance < option.credits && <p>{tr("Rezervasyon için yeterli kredi yok.","Not enough credits for this hold.")}</p>}
             {account.jobs.slice(0, 10).map(job => <article key={job.id}>
-              <b>{states[job.state]}</b> · {job.model}
+              <b>{states[job.state]}</b> · {job.model} · {job.engine==="OPENAI"?"OpenAI":tr("Simülasyon","Simulation")}
               {(job.state==="QUEUED"||job.state==="RUNNING") && <p aria-live="polite">
                 <progress aria-label={tr("Üretim aşaması","Generation stage")} max={3} value={job.state==="QUEUED"?1:2}/> {job.state==="QUEUED"?tr("1/3 · Kredi ayrıldı","1/3 · Credits held"):tr("2/3 · Dosyalar hazırlanıyor","2/3 · Preparing files")} {tr("→ 3/3 · Kayıt","→ 3/3 · Save")}
               </p>}
@@ -250,7 +253,7 @@ export default function Dashboard() {
               </button>
               <p>{project.prompt}</p>
               {selected === project.id && doc && <Editor key={project.id} id={project.id} initial={doc}
-                quote={models?.engine==="SIMULATION"?option:undefined}
+                quote={models?.edits?option:undefined} engine={models?.engine} projects={account.projects.length}
                 balance={account.balance} refresh={async()=>setAccount(await api<Account>("me"))}/>}
             </article>)}
           </section>
@@ -280,6 +283,7 @@ export default function Dashboard() {
               <label>{tr("Adın","Name")}<input name="name" defaultValue={account.name} required maxLength={80} /></label>
               <button disabled={busy}>{tr("Kaydet","Save")}</button>
             </form>
+            <Privacy />
           </section>
         </div>
       </div>

@@ -104,7 +104,7 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     page.get_by_text("Uygula",exact=True).click()
     page.get_by_text("Kabul et",exact=True).click()
     expect(editor).to_have_text("export default function App() { return <h1>Atlas</h1> }")
-    page.get_by_text("Sürümler",exact=False).click()
+    page.locator("summary").filter(has_text="Sürümler ·").click()
     page.get_by_role("button",name="v1 → v2",exact=False).click()
     expect(page.locator("details pre:visible")).to_contain_text("Editor test")
     page.get_by_text("Geri yükle v1").click()
@@ -126,6 +126,12 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.reload()
     expect(page.get_by_text("Projelerim (1)")).to_be_visible()
+    with page.expect_download() as export:
+        page.get_by_text("Verilerim ve hesap kapatma").click()
+        page.get_by_text("Verilerimi indir",exact=True).click()
+    import json
+    exported=json.loads(export.value.path().read_text())
+    assert len(exported['versions'])==6 and 'password_hash' not in exported['profile']
     page.get_by_text("Kredi mağazası").click()
     if os.getenv("SAAS_PAYMENTS_MODE") == "mock":
         page.get_by_text("Starter seç").click()

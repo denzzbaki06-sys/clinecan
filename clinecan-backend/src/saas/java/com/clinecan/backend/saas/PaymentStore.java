@@ -56,10 +56,12 @@ class PaymentStore {
     }
 
     Session create(String email,String sku,UUID request,Integer credits,Integer price) {
+        if (db.queryForObject("select paused from system_budget where id=1",Boolean.class)) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
         if ("DISABLED".equals(provider.name())) throw new ResponseStatusException(FORBIDDEN);
         UUID owner = user(email);
         UUID id = UUID.randomUUID();
         Order order = tx.execute(status -> {
+            WorkspaceQuota.lock(db,email);
             if (!db.queryForObject("select verified from account where id=?", Boolean.class, owner))
                 throw new ResponseStatusException(FORBIDDEN);
             int created = db.update("""

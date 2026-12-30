@@ -37,3 +37,16 @@ test("move a subtree without overwriting siblings",()=>{
   assert.equal(move(files,"src","lib")[0].path,"lib/a");
   assert.throws(()=>move(files,"src/a","b"));
 });
+
+import {checkCandidate} from "../src/saas/review.ts";
+import {transform} from "sucrase";
+test("one bounded local repair never mutates the original",()=>{
+  const parse=file=>transform(file.content,{transforms:["typescript","jsx"]});
+  const broken={path:"app.js",content:"function go(){"};
+  const result=checkCandidate([broken],parse);
+  assert.equal(result.repaired,"app.js");
+  assert.equal(result.checked[0].content,"function go(){}");
+  assert.equal(broken.content,"function go(){");
+  assert.throws(()=>checkCandidate([broken,{...broken,path:"more.js"}],parse));
+  assert.throws(()=>checkCandidate([{path:"app.js",content:"const = ;"}],parse));
+});

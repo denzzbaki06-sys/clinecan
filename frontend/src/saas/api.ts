@@ -56,5 +56,6 @@ export type Job = {
   cachedTokens: number; model: string; failureReason?: string;
   outputTokens: number;
   charged: number;
+  engine: "SIMULATION"|"OPENAI";
   reserved: number;
 };
