@@ -1,3 +1,4 @@
+import { tr } from "../locale.ts";
 export type Project = { id: string; name: string; prompt: string; createdAt: string };
 export type Account = {
   name: string;
@@ -16,14 +17,15 @@ export class ApiError extends Error {
   status: number;
   constructor(status: number) {
     const messages: Record<number, string> = {
-      400: "Bilgileri ve kodun geçerlilik süresini kontrol et.",
-      401: "Giriş bilgilerini kontrol et veya tekrar oturum aç.",
-      403: "İstek reddedildi. Sayfayı yenileyip tekrar dene.",
-      409: "E-posta zaten kayıtlı veya kredi bakiyesi yetersiz.",
-      410: "Davet kodu geçersiz, kullanılmış veya süresi dolmuş. Davetin gönderildiği adresi kullan.",
-      422: "İstek değişti. Bilgileri kontrol ederek yeniden başlat.",
-      503: "Sunucu hazır değil. Biraz sonra tekrar dene.",
-      429: "İstek veya harcama sınırına ulaştın.",
+      400: tr("Bilgileri ve kodun geçerlilik süresini kontrol et.","Check your details and code expiry."),
+      401: tr("Giriş bilgilerini kontrol et veya tekrar oturum aç.","Check credentials or sign in again."),
+      403: tr("İstek reddedildi. Sayfayı yenileyip tekrar dene.","Request rejected. Refresh and try again."),
+      409: tr("E-posta zaten kayıtlı veya kredi bakiyesi yetersiz.","Email already registered or insufficient balance."),
+      410: tr("Davet kodu geçersiz, kullanılmış veya süresi dolmuş. Davetin gönderildiği adresi kullan.","Invalid, expired or used invitation. Use the invited address."),
+      422: tr("İstek değişti. Bilgileri kontrol ederek yeniden başlat.","Request changed. Check your details and restart."),
+      507: tr("Proje veya depolama sınırı doldu.","Project or storage limit reached."),
+      503: tr("Sunucu hazır değil. Biraz sonra tekrar dene.","Server unavailable. Try again soon."),
+      429: tr("İstek veya harcama sınırına ulaştın.","Request or spending limit reached."),
     };
     super(messages[status] ?? "İstek tamamlanamadı. Tekrar dene.");
     this.status = status;

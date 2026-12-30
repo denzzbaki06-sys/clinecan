@@ -1,3 +1,4 @@
+import { tr } from "../locale";
 import type { FormEvent } from "react";
 export function PromptComposer({
   prompt,
@@ -21,7 +22,7 @@ export function PromptComposer({
   return (
     <form className="composer" onSubmit={submit}>
       <label htmlFor="prompt">
-        FİKRİNLE BAŞLA <span>01 / CREATE</span>
+        {tr("FİKRİNLE BAŞLA","START WITH YOUR IDEA")} <span>01 / CREATE</span>
       </label>
       <textarea
         id="prompt"
@@ -29,7 +30,7 @@ export function PromptComposer({
         onChange={(e) => onChange(e.target.value)}
         disabled={busy}
         maxLength={10000}
-        placeholder="Proje fikrini burada anlat..."
+        placeholder={tr("Proje fikrini burada anlat...","Describe your project here...")}
         aria-describedby={error ? "prompt-error" : "prompt-help"}
         aria-invalid={!!error}
         onKeyDown={(e) => {
@@ -40,16 +41,16 @@ export function PromptComposer({
         }}
       />
       <p id="prompt-help">
-        Örn: kategori ve grafiklerle bir harcama takip uygulaması oluştur.
+        {tr("Örn: kategori ve grafiklerle bir harcama takip uygulaması oluştur.","For example, build an expense tracker with categories and charts.")}
       </p>
       <div className="composer-bottom">
         <span>
           <i className="online-dot" />{" "}
-          {busy ? "Can üzerinde çalışıyor" : "Fikrinden ilk dosyaya"}
+          {busy ? tr("Can üzerinde çalışıyor","Can is working on it") : tr("Fikrinden ilk dosyaya","From idea to first file")}
           <small>⌘ / Ctrl + Enter</small>
         </span>
         <button className="primary" disabled={busy || !connected} type="submit">
-          {busy ? "Oluşturuluyor…" : "Projeyi Oluştur"}{" "}
+          {busy ? tr("Oluşturuluyor…","Creating…") : tr("Projeyi Oluştur","Create project")}{" "}
           <span>{busy ? "◌" : "→"}</span>
         </button>
       </div>

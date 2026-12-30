@@ -1,3 +1,4 @@
+import { tr, pageTitle } from "../locale";
 import type { AgentResponse } from "../types/agent";
 export type Page = "Ana Sayfa" | "Projelerim" | "Şablonlar" | "Ayarlar";
 export function Sidebar({
@@ -26,13 +27,13 @@ export function Sidebar({
             Clinecan<span className="brand-dot">.</span>
           </strong>
         </div>
-        <p>Sen söyle, Can kodlasın. ☕️</p>
+        <p>{tr("Sen söyle, Can kodlasın. ☕️","You describe it, Can codes it. ☕️")}</p>
         <small>Autonomous AI Coding Agent</small>
       </div>
       <button className="new-project" onClick={onNew} disabled={busy}>
-        <span>＋</span> Yeni Proje <kbd>↗</kbd>
+        <span>＋</span> {tr("Yeni Proje","New project")} <kbd>↗</kbd>
       </button>
-      <nav aria-label="Ana menü">
+      <nav aria-label={tr("Ana menü","Main menu")}>
         {(["Ana Sayfa", "Projelerim", "Şablonlar", "Ayarlar"] as Page[]).map(
           (p, i) => (
             <button
@@ -41,7 +42,7 @@ export function Sidebar({
               className={page === p ? "nav-item active" : "nav-item"}
             >
               <span aria-hidden="true">{["⌂", "▦", "◈", "⚙"][i]}</span>
-              {p}
+              {pageTitle(p)}
               {p === page && <i />}
             </button>
           ),
@@ -49,7 +50,7 @@ export function Sidebar({
       </nav>
       <div className="recent">
         <div className="eyebrow">
-          SON PROJELER <span>{history.length.toString().padStart(2, "0")}</span>
+          {tr("SON PROJELER","RECENT PROJECTS")} <span>{history.length.toString().padStart(2, "0")}</span>
         </div>
         {history.length ? (
           history.map((r, i) => (
@@ -65,31 +66,31 @@ export function Sidebar({
           ))
         ) : (
           <p>
-            İlk fikrin burada yerini alsın.
+            {tr("İlk fikrin burada yerini alsın.","Your first idea belongs here.")}
             <br />
-            <span>Bir kahve, yeni bir başlangıç.</span>
+            <span>{tr("Bir kahve, yeni bir başlangıç.","A coffee, a fresh start.")}</span>
           </p>
         )}
       </div>
       <div className="pro-card">
-        <span className="pro-label">BİR SEVİYE DAHA İLERİ</span>
+        <span className="pro-label">{tr("BİR SEVİYE DAHA İLERİ","LEVEL UP")}</span>
         <h3>
           Clinecan <em>Pro</em>
           <span>✦</span>
         </h3>
         <p>
-          Büyük fikirler için
+          {tr("Büyük fikirler için","Big ideas need")}
           <br />
-          biraz daha fazla kahve.
+          {tr("biraz daha fazla kahve.","a little more coffee.")}
         </p>
         <div>
-          Çok yakında <span>↗</span>
+          {tr("Çok yakında","Coming soon")} <span>↗</span>
         </div>
       </div>
       <div className="sidebar-footer">
         <span className="avatar">D</span>
         <div>
-          Geliştirici alanı<small>Yerel çalışma alanı</small>
+          {tr("Geliştirici alanı","Developer area")}<small>{tr("Yerel çalışma alanı","Local workspace")}</small>
         </div>
         <span className="online-dot" />
       </div>

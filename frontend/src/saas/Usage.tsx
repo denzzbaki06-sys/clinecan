@@ -1,3 +1,4 @@
+import { tr } from "../locale";
 import { useEffect, useState } from "react";
 import { api } from "./api";
 
@@ -14,10 +15,10 @@ export default function UsageReport() {
     try {
       setRows(await api<Usage[]>("admin/usage"));
       setStatus("");
-    } catch { setStatus("Rapor alınamadı."); }
+    } catch { setStatus(tr("Rapor alınamadı.","Report unavailable.")); }
   }
   useEffect(() => {
-    api<Usage[]>("admin/usage").then(setRows).catch(() => setStatus("Rapor alınamadı."));
+    api<Usage[]>("admin/usage").then(setRows).catch(() => setStatus(tr("Rapor alınamadı.","Report unavailable.")));
   }, []);
   async function update(row: Usage, data: FormData) {
     try {
@@ -25,28 +26,28 @@ export default function UsageReport() {
         daily: Number(data.get("daily")), monthly: Number(data.get("monthly")),
       }, "PUT");
       await load();
-      setStatus("Limitler kaydedildi.");
-    } catch { setStatus("Limitler kaydedilemedi."); }
+      setStatus(tr("Limitler kaydedildi.","Limits saved."));
+    } catch { setStatus(tr("Limitler kaydedilemedi.","Could not save limits.")); }
   }
   return <section>
-    <small>YÖNETİCİ · TÜM ZAMANLAR</small>
-    <h2>Kullanım ve maliyet</h2>
-    <p>Hesaplanan toplam {(rows.reduce((sum, row) => sum + row.micros, 0) / 1e6).toFixed(6)} USD</p>
-    <button onClick={load}>Yenile</button>
+    <small>{tr("YÖNETİCİ · TÜM ZAMANLAR","ADMIN · ALL TIME")}</small>
+    <h2>{tr("Kullanım ve maliyet","Usage and cost")}</h2>
+    <p>{tr("Hesaplanan toplam","Calculated total")} {(rows.reduce((sum, row) => sum + row.micros, 0) / 1e6).toFixed(6)} USD</p>
+    <button onClick={load}>{tr("Yenile","Refresh")}</button>
     <p role="status">{status}</p>
     {rows.map(row => <article key={row.id}>
       <h3>{row.email}</h3>
-      <p>{row.jobs} istek · {row.inputs} giriş ({row.cached} önbellek) ve {row.outputs} çıkış tokenı</p>
-      <p>{row.credits} kredi harcandı · {row.held} beklemede · {(row.micros / 1e6).toFixed(6)} USD</p>
-      <p>Sağlayıcı · {(row.provider_total / 1e6).toFixed(6)} USD · İptal {(row.cancelled_cost / 1e6).toFixed(6)} USD · Hata {(row.failed_cost / 1e6).toFixed(6)} USD · Bedeli bilinmeyen {row.unreported}</p>
-      <details><summary>Kredi limitleri (UTC)</summary>
+      <p>{row.jobs} {tr("istek ·","requests ·")} {row.inputs} {tr("giriş (","input (")}{row.cached} {tr("önbellek) ve","cached) and")} {row.outputs} {tr("çıkış tokenı","output tokens")}</p>
+      <p>{row.credits} {tr("kredi harcandı ·","credits spent ·")} {row.held} {tr("beklemede ·","pending ·")} {(row.micros / 1e6).toFixed(6)} USD</p>
+      <p>{tr("Sağlayıcı ·","Provider ·")} {(row.provider_total / 1e6).toFixed(6)} {tr("USD · İptal","USD · Cancelled")} {(row.cancelled_cost / 1e6).toFixed(6)} {tr("USD · Hata","USD · Error")} {(row.failed_cost / 1e6).toFixed(6)} {tr("USD · Bedeli bilinmeyen","USD · Unknown cost")} {row.unreported}</p>
+      <details><summary>{tr("Kredi limitleri (UTC)","Credit limits (UTC)")}</summary>
         <form onSubmit={event => {
           event.preventDefault();
           void update(row, new FormData(event.currentTarget));
         }}>
-          <label>Günlük<input type="number" name="daily" required min="0" defaultValue={row.daily_limit} /></label>
-          <label>Aylık<input type="number" name="monthly" required min="0" defaultValue={row.monthly_limit} /></label>
-          <button>Limitleri kaydet</button>
+          <label>{tr("Günlük","Daily")}<input type="number" name="daily" required min="0" defaultValue={row.daily_limit} /></label>
+          <label>{tr("Aylık","Monthly")}<input type="number" name="monthly" required min="0" defaultValue={row.monthly_limit} /></label>
+          <button>{tr("Limitleri kaydet","Save limits")}</button>
         </form>
       </details>
     </article>)}

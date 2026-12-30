@@ -1,3 +1,4 @@
+import { tr, toggleLanguage, english } from "../locale";
 import { useEffect, useState } from "react";
 import { api, ApiError, type Account, type Project } from "./api";
 import { themes } from "./builder";
@@ -9,23 +10,24 @@ import UsageReport from "./Usage";
 import Recovery from "./Recovery";
 
 const states = {
-  QUEUED: "Sırada", RUNNING: "Üretiliyor", COMPLETED: "Tamamlandı",
-  FAILED: "Başarısız · Kredi iade edildi", CANCELLED: "İptal edildi · Kredi iade edildi",
+  QUEUED: tr("Sırada","Queued"), RUNNING: tr("Üretiliyor","Generating"), COMPLETED: tr("Tamamlandı","Completed"),
+  FAILED: tr("Başarısız · Kredi iade edildi","Failed · Credits refunded"), CANCELLED: tr("İptal edildi · Kredi iade edildi","Cancelled · Credits refunded"),
 };
 const failureText: Record<string, string> = {
-  INPUT_LIMIT: "İstek çok uzun. Metni kısaltarak yeniden dene.",
-  TIMEOUT: "Yanıt süresi doldu. Kredi iade edildi.",
-  DISPATCH_BLOCKED: "Üretim sınırına ulaşıldı veya sağlayıcı kapalı.",
-  PROVIDER_FAILED: "Üretilen dosyalar doğrulanamadı.",
-  COST_UNKNOWN: "Sağlayıcı kullanımı doğrulanamadı. Bakiyen korunuyor.",
+  STORAGE_LIMIT:tr("Depolama sınırı doldu.","Storage quota reached."),
+  INPUT_LIMIT: tr("İstek çok uzun. Metni kısaltarak yeniden dene.","Input too long. Shorten your request and retry."),
+  TIMEOUT: tr("Yanıt süresi doldu. Kredi iade edildi.","Timed out. Credits refunded."),
+  DISPATCH_BLOCKED: tr("Üretim sınırına ulaşıldı veya sağlayıcı kapalı.","Generation limit reached or provider disabled."),
+  PROVIDER_FAILED: tr("Üretilen dosyalar doğrulanamadı.","Generated files could not be verified."),
+  COST_UNKNOWN: tr("Sağlayıcı kullanımı doğrulanamadı. Bakiyen korunuyor.","Provider usage could not be confirmed. Your balance is safe."),
 };
 const labels: Record<string, string> = {
-  PURCHASE: "Kredi paketi", REFUND: "İade", CHARGEBACK: "Ters ibraz",
-  HOLD: "Rezervasyon", RELEASE: "Rezervasyon kaldırıldı", WELCOME: "Hoş geldin",
+  PURCHASE: tr("Kredi paketi","Credit pack"), REFUND: tr("İade","Refund"), CHARGEBACK: tr("Ters ibraz","Chargeback"),
+  HOLD: tr("Rezervasyon","Hold"), RELEASE: tr("Rezervasyon kaldırıldı","Hold released"), WELCOME: tr("Hoş geldin","Welcome"),
 };
 
 function date(value: string) {
-  return new Date(value).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(value).toLocaleString(tr("tr-TR","en-US"), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export default function Dashboard() {
@@ -42,7 +44,7 @@ export default function Dashboard() {
   const [tier,setTier] = useState("ECONOMY");
   const option = models?.options.find(model => model.tier === tier);
   useEffect(() => {
-    if (account?.email) api<NonNullable<typeof models>>("models").then(setModels).catch(() => setError("Modeller yüklenemedi."));
+    if (account?.email) api<NonNullable<typeof models>>("models").then(setModels).catch(() => setError(tr("Modeller yüklenemedi.","Failed to load models.")));
   },[account?.email]);
   const [selected, setSelected] = useState("");
 
@@ -51,7 +53,7 @@ export default function Dashboard() {
     api<Account>("me").then(user => {
       if (active) setAccount(user);
     }).catch(e => {
-      if (active && e.status !== 401) setError("Hesap bilgileri alınamadı.");
+      if (active && e.status !== 401) setError(tr("Hesap bilgileri alınamadı.","Could not retrieve account details."));
     }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
   }, []);
@@ -89,7 +91,7 @@ export default function Dashboard() {
       await action();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) clear();
-      setError(e instanceof ApiError ? e.message : "Bağlantı kurulamadı. Tekrar dene.");
+      setError(e instanceof ApiError ? e.message : tr("Bağlantı kurulamadı. Tekrar dene.","Connection failed. Try again."));
     } finally {
       setBusy(false);
     }
@@ -127,47 +129,48 @@ export default function Dashboard() {
       {account && <button disabled={busy} onClick={() => run(async () => {
         await api("logout", {});
         clear();
-      })}>Çıkış yap</button>}
+      })}>{tr("Çıkış yap","Sign out")}</button>}
     </header>
     {error && <p role="alert">{error}</p>}
     {!account ? <section className="auth">
-      <small>DEMO HESABI</small>
-      <h1>{register ? "Hesap oluştur" : "Giriş yap"}</h1>
-      <p>3 deneme kredisiyle başla. Ödeme alınmaz.</p>
+      <button className="locale-toggle" aria-label="Türkçe / English" disabled={busy} onClick={toggleLanguage}>{english?"TR":"EN"}</button>
+      <small>{tr("DEMO HESABI","DEMO ACCOUNT")}</small>
+      <h1>{register ? tr("Hesap oluştur","Create account") : tr("Giriş yap","Sign in")}</h1>
+      <p>{tr("3 deneme kredisiyle başla. Ödeme alınmaz.","Start with 3 trial credits. No charge.")}</p>
       <form onSubmit={e => {
         e.preventDefault();
         const data = new FormData(e.currentTarget);
         void run(() => authenticate(data));
       }}>
-        {register && <label>Adın<input name="name" required maxLength={80} autoComplete="name" /></label>}
-        {register && <label>Beta davet kodu<input name="invitation" type="password" maxLength={64}
-          autoComplete="off" placeholder="Özel beta için gerekli" /></label>}
-        <label>E-posta<input type="email" name="email" required maxLength={254} autoComplete="username" /></label>
-        <label>Şifre<input name="password" type="password" required minLength={12} maxLength={128}
-          placeholder="En az 12 karakter" autoComplete={register ? "new-password" : "current-password"} /></label>
-        <button className="accent" disabled={busy}>{register ? "Kaydol" : "Giriş yap"}</button>
+        {register && <label>{tr("Adın","Name")}<input name="name" required maxLength={80} autoComplete="name" /></label>}
+        {register && <label>{tr("Beta davet kodu","Beta invitation code")}<input name="invitation" type="password" maxLength={64}
+          autoComplete="off" placeholder={tr("Özel beta için gerekli","Required for private beta")} /></label>}
+        <label>{tr("E-posta","Email")}<input type="email" name="email" required maxLength={254} autoComplete="username" /></label>
+        <label>{tr("Şifre","Password")}<input name="password" type="password" required minLength={12} maxLength={128}
+          placeholder={tr("En az 12 karakter","At least 12 characters")} autoComplete={register ? "new-password" : "current-password"} /></label>
+        <button className="accent" disabled={busy}>{register ? tr("Kaydol","Sign up") : tr("Giriş yap","Sign in")}</button>
       </form>
       <button disabled={busy} onClick={() => { setRegister(!register); setError(""); }}>
-        {register ? "Zaten hesabım var" : "Yeni hesap oluştur"}
+        {register ? tr("Zaten hesabım var","I already have an account") : tr("Yeni hesap oluştur","Create new account")}
       </button>
       {!register && <Recovery />}
     </section> : <>
-      <small>ÇALIŞMA ALANI · {account.role}</small>
-      <h1>Merhaba, {account.name}</h1>
+      <small>{tr("ÇALIŞMA ALANI ·","WORKSPACE ·")} {account.role}</small>
+      <h1>{tr("Merhaba,","Hello,")} {account.name}</h1>
       <nav className="store-tabs">
-        <button aria-pressed={tab === "home"} onClick={() => setTab("home")}>Çalışma alanı</button>
-        <button aria-pressed={tab === "store"} onClick={() => setTab("store")}>Kredi mağazası</button>
-        {account.role === "ADMIN" && <button aria-pressed={tab === "sales"} onClick={() => setTab("sales")}>Satışlar</button>}
+        <button aria-pressed={tab === "home"} onClick={() => setTab("home")}>{tr("Çalışma alanı","Workspace")}</button>
+        <button aria-pressed={tab === "store"} onClick={() => setTab("store")}>{tr("Kredi mağazası","Credit store")}</button>
+        {account.role === "ADMIN" && <button aria-pressed={tab === "sales"} onClick={() => setTab("sales")}>{tr("Satışlar","Sales")}</button>}
       </nav>
-      {account.debt > 0 && <p role="alert">{account.debt} kredi borcu yeni yüklemelerden düşülür.</p>}
+      {account.debt > 0 && <p role="alert">{account.debt} {tr("kredi borcu yeni yüklemelerden düşülür.","credits owed will be deducted from top-ups.")}</p>}
       {tab === "store" ? <>
-        <h2>{account.balance} kredi</h2>
+        <h2>{account.balance} {tr("kredi","credits")}</h2>
         <Store verified={account.verified} refresh={async () => setAccount(await api<Account>("me"))} />
       </> : tab === "sales" && account.role === "ADMIN" ? <><Finance /><SalesReport /></> : <>
       {account.role === "ADMIN" && <UsageReport />}
       {!account.verified && <section>
-        <h2>E-posta doğrulama</h2>
-        <p>{account.email} adresine gelen kodu gir. Kod 15 dakika geçerli.</p>
+        <h2>{tr("E-posta doğrulama","Email verification")}</h2>
+        <p>{account.email} {tr("adresine gelen kodu gir. Kod 15 dakika geçerli.","— enter the code sent to this address within 15 minutes.")}</p>
         <form onSubmit={e => {
           e.preventDefault();
           const token = String(new FormData(e.currentTarget).get("token")).trim();
@@ -176,93 +179,96 @@ export default function Dashboard() {
             setAccount(await api<Account>("me"));
           });
         }}>
-          <label>Doğrulama kodu<input name="token" required autoComplete="one-time-code" /></label>
-          <button disabled={busy}>Doğrula</button>
+          <label>{tr("Doğrulama kodu","Verification code")}<input name="token" required autoComplete="one-time-code" /></label>
+          <button disabled={busy}>{tr("Doğrula","Verify")}</button>
         </form>
         <button disabled={busy} onClick={() => run(async () => {
           await api("resend", {}); setSent(true);
-        })}>Kodu tekrar gönder</button>
-        {sent && <p>Posta kutunu kontrol et. Dakikada bir kod isteyebilirsin.</p>}
+        })}>{tr("Kodu tekrar gönder","Resend code")}</button>
+        {sent && <p>{tr("Posta kutunu kontrol et. Dakikada bir kod isteyebilirsin.","Check your inbox. One request per minute.")}</p>}
       </section>}
       <div className="columns">
         <div>
           <section>
-            <h2>Yeni proje</h2>
-            <label>Uygulama türü<select disabled={busy} value={kind} onChange={e => { setKind(e.target.value); setRequestId(""); }}>
+            <h2>{tr("Yeni proje","New project")}</h2>
+            <label>{tr("Uygulama türü","Application type")}<select disabled={busy} value={kind} onChange={e => { setKind(e.target.value); setRequestId(""); }}>
               <option value="web">Frontend</option><option value="full">Full-stack · Node.js</option>
               {models?.engine==="SIMULATION" && <>
                 <option value="API:tasks">Backend · Node.js + SQLite</option>
                 {["WEB","SQL"].map(mode=><optgroup key={mode} label={mode==="WEB"?"Frontend":"Full-stack · SQLite"}>
-                  {Object.entries(themes).map(([key,label])=><option key={key} value={mode+":"+key}>{label}</option>)}
+                  {Object.entries(themes).map(([key,label])=><option key={key} value={mode+":"+key}>{tr(label,key)}</option>)}
                 </optgroup>)}
               </>}</select></label>
             <label>Model
               <select value={tier} disabled={busy} onChange={e => { setTier(e.target.value); setRequestId(""); }}>
                 {models?.options.map(m => <option key={m.tier} value={m.tier}>
-                  {m.tier === "ECONOMY" ? "Ekonomik" : "Gelişmiş"} · {m.model}
+                  {m.tier === "ECONOMY" ? tr("Ekonomik","Economy") : tr("Gelişmiş","Advanced")} · {m.model}
                 </option>)}
               </select>
             </label>
             {option && <div className="credit-quote" aria-live="polite">
-              <small>{models?.engine === "OPENAI" ? "OpenAI" : "Simülasyon"}</small>
-              <p>Tahmini {option.estimated} kredi · En fazla {option.credits} kredi</p>
-              <p>Tahmin 1.000 giriş ve 1.000 çıkış tokenı içindir. En fazla {option.maxOutput} çıkış tokenı üretilebilir.</p>
-              <p>{option.credits} kredi ayrılır. Kullanılmayan kısım iade edilir.</p>
+              <small>{models?.engine === "OPENAI" ? "OpenAI" : tr("Simülasyon","Simulation")}</small>
+              <p>{tr("Tahmini","Estimated")} {option.estimated} {tr("kredi · En fazla","credits · Up to")} {option.credits} {tr("kredi","credits")}</p>
+              <p>{tr("Tahmin 1.000 giriş ve 1.000 çıkış tokenı içindir. En fazla","Estimate based on 1,000 input and 1,000 output tokens. Up to")} {option.maxOutput} {tr("çıkış tokenı üretilebilir.","output tokens.")}</p>
+              <p>{option.credits} {tr("kredi ayrılır. Kullanılmayan kısım iade edilir.","credits held. Unused credits are returned.")}</p>
             </div>}
-            <textarea aria-label="Proje fikri" placeholder="Örneğin bir görev takip uygulaması"
+            <textarea aria-label={tr("Proje fikri","Project idea")} placeholder={tr("Örneğin bir görev takip uygulaması","For example, a task tracker")}
               disabled={busy} maxLength={9970} value={prompt} onChange={e => {
                 setPrompt(e.target.value);
                 setRequestId("");
               }} />
             <button className="accent" disabled={busy || !account.verified || !prompt.trim() || (!option || account.balance < option.credits)}
-              onClick={() => run(generate)}>Proje oluştur</button>
-            {option && account.balance < option.credits && <p>Rezervasyon için yeterli kredi yok.</p>}
+              onClick={() => run(generate)}>{tr("Proje oluştur","Create project")}</button>
+            {option && account.balance < option.credits && <p>{tr("Rezervasyon için yeterli kredi yok.","Not enough credits for this hold.")}</p>}
             {account.jobs.slice(0, 10).map(job => <article key={job.id}>
               <b>{states[job.state]}</b> · {job.model}
               {(job.state==="QUEUED"||job.state==="RUNNING") && <p aria-live="polite">
-                <progress aria-label="Üretim aşaması" max={3} value={job.state==="QUEUED"?1:2}/> {job.state==="QUEUED"?"1/3 · Kredi ayrıldı":"2/3 · Dosyalar hazırlanıyor"} → 3/3 · Kayıt
+                <progress aria-label={tr("Üretim aşaması","Generation stage")} max={3} value={job.state==="QUEUED"?1:2}/> {job.state==="QUEUED"?tr("1/3 · Kredi ayrıldı","1/3 · Credits held"):tr("2/3 · Dosyalar hazırlanıyor","2/3 · Preparing files")} {tr("→ 3/3 · Kayıt","→ 3/3 · Save")}
               </p>}
-              {job.failureReason && <p>{failureText[job.failureReason] ?? "Üretim tamamlanamadı. Kredi hareketlerini kontrol et."}</p>}
+              {job.failureReason && <p>{failureText[job.failureReason] ?? tr("Üretim tamamlanamadı. Kredi hareketlerini kontrol et.","Generation failed. Check credit activity.")}</p>}
               <p>{job.prompt}</p>
               {["FAILED","CANCELLED"].includes(job.state) && <button disabled={busy} onClick={()=>{
                 const tag=job.prompt.match(/^\[(FULLSTACK|(?:SQL|WEB|API):[a-z]+)\] /);
                 setKind(tag?.[1]==="FULLSTACK"?"full":tag?.[1]??"web");
                 setPrompt(job.prompt.slice(tag?.[0].length??0)); setRequestId("");
-              }}>Yeniden dene</button>}
+              }}>{tr("Yeniden dene","Retry")}</button>}
               {job.state === "QUEUED" || job.state === "RUNNING" ?
                 <button disabled={busy} onClick={() => run(async () => {
                   await api("jobs/" + job.id + "/cancel", {});
                   setAccount(await api<Account>("me"));
-                })}>İptal et · {job.reserved} kredi</button>
-                : <p>{job.inputTokens} giriş ({job.cachedTokens} önbellek) · {job.outputTokens} çıkış tokenı · {job.charged} kredi</p>}
+                })}>{tr("İptal et ·","Cancel ·")} {job.reserved} {tr("kredi","credits")}</button>
+                : <p>{job.inputTokens} {tr("giriş (","input (")}{job.cachedTokens} {tr("önbellek) ·","cached) ·")} {job.outputTokens} {tr("çıkış tokenı ·","output tokens ·")} {job.charged} {tr("kredi","credits")}</p>}
             </article>)}
           </section>
           <section>
-            <h2>Projelerim ({account.projects.length})</h2>
-            {!account.projects.length && <p>İlk projen burada görünecek.</p>}
+            <h2>{tr("Projelerim (","My projects (")}{account.projects.length})</h2>
+            {!account.projects.length && <p>{tr("İlk projen burada görünecek.","Your first project will appear here.")}</p>}
             {account.projects.map(project => <article key={project.id}>
               <button disabled={busy} aria-expanded={selected === project.id}
                 onClick={() => selected === project.id ? setSelected("") : run(() => open(project))}>
                 {project.name} · {date(project.createdAt)}
               </button>
               <p>{project.prompt}</p>
-              {selected === project.id && doc && <Editor key={project.id} id={project.id} initial={doc} />}
+              {selected === project.id && doc && <Editor key={project.id} id={project.id} initial={doc}
+                quote={models?.engine==="SIMULATION"?option:undefined}
+                balance={account.balance} refresh={async()=>setAccount(await api<Account>("me"))}/>}
             </article>)}
           </section>
         </div>
         <div>
           <section>
-            <small>BAKİYE</small>
-            <h2>{account.balance} kredi</h2>
-            <h3>Kredi hareketleri</h3>
+            <small>{tr("BAKİYE","BALANCE")}</small>
+            <h2>{account.balance} {tr("kredi","credits")}</h2>
+            <h3>{tr("Kredi hareketleri","Credit activity")}</h3>
             {account.history.map(entry => <article key={entry.kind + (entry.orderId ?? entry.generationId ?? entry.projectId ?? "")}>
               <b>{entry.amount > 0 ? "+" : ""}{entry.amount}</b> · {labels[entry.kind] ??
-                account.projects.find(p => p.id === entry.projectId)?.name ?? "Proje"}
-              <p>{date(entry.createdAt)} · Kalan {entry.balanceAfter}{entry.debtAfter > 0 && " · Borç " + entry.debtAfter}</p>
+                account.projects.find(p => p.id === entry.projectId)?.name ?? tr("Proje","Project")}
+              <p>{date(entry.createdAt)} {tr("· Kalan","· Remaining")} {entry.balanceAfter}{entry.debtAfter > 0 && tr(" · Borç "," · Debt ") + entry.debtAfter}</p>
             </article>)}
           </section>
           <section>
-            <h2>Profil</h2><p>{account.email}</p>
+            <button className="locale-toggle" aria-label="Türkçe / English" disabled={busy} onClick={toggleLanguage}>{english?"TR":"EN"}</button>
+            <h2>{tr("Profil","Profile")}</h2><p>{account.email}</p>
             <form onSubmit={e => {
               e.preventDefault();
               const name = new FormData(e.currentTarget).get("name");
@@ -271,8 +277,8 @@ export default function Dashboard() {
                 setAccount(await api<Account>("me"));
               });
             }}>
-              <label>Adın<input name="name" defaultValue={account.name} required maxLength={80} /></label>
-              <button disabled={busy}>Kaydet</button>
+              <label>{tr("Adın","Name")}<input name="name" defaultValue={account.name} required maxLength={80} /></label>
+              <button disabled={busy}>{tr("Kaydet","Save")}</button>
             </form>
           </section>
         </div>

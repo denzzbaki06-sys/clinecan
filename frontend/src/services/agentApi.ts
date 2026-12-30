@@ -1,3 +1,4 @@
+import { tr } from "../locale.ts";
 import type { AgentResponse, GenerationMode } from "../types/agent";
 export const API_URL =
   import.meta.env?.VITE_AGENT_API_URL?.trim() ||
@@ -84,7 +85,7 @@ export function parseAgentResponse(data: unknown): AgentResponse {
     )
   ) {
     throw new Error(
-      "Sunucudan beklenmeyen bir yanıt geldi. Lütfen tekrar dene.",
+      tr("Sunucudan beklenmeyen bir yanıt geldi. Lütfen tekrar dene.","Unexpected response. Retry."),
     );
   }
   if (data.status === "FAILED" && data.error === null)
@@ -97,10 +98,10 @@ export async function getGenerationMode(
   const response = await fetch(API_URL.replace(/\/run\/?$/, "/capabilities"), {
     signal,
   });
-  if (!response.ok) throw new Error("Backend bağlantısı doğrulanamadı.");
+  if (!response.ok) throw new Error(tr("Backend bağlantısı doğrulanamadı.","Backend connection could not be verified."));
   const data: unknown = await response.json();
   if (!record(data) || !["DEMO", "LLM"].includes(String(data.generationMode)))
-    throw new Error("Üretim modu doğrulanamadı.");
+    throw new Error(tr("Üretim modu doğrulanamadı.","Could not verify generation mode."));
   return data.generationMode as GenerationMode;
 }
 export async function runAgent(prompt: string): Promise<AgentResponse> {
@@ -119,7 +120,7 @@ export async function runAgent(prompt: string): Promise<AgentResponse> {
       data = await response.json();
     } catch {
       throw new Error(
-        "Sunucudan okunamayan bir yanıt geldi. Lütfen tekrar dene.",
+        tr("Sunucudan okunamayan bir yanıt geldi. Lütfen tekrar dene.","Unreadable response. Please retry."),
       );
     }
     if (record(data) && data.status === "FAILED")
@@ -129,17 +130,17 @@ export async function runAgent(prompt: string): Promise<AgentResponse> {
         response.status === 400
           ? "Proje fikrini kontrol et. 1–10000 karakter kullanabilirsin."
           : response.status === 413
-            ? "İstek çok büyük. Daha kısa bir proje açıklaması kullan."
-            : `Sunucu isteği tamamlayamadı (${response.status}). Lütfen tekrar dene.`,
+            ? tr("İstek çok büyük. Daha kısa bir proje açıklaması kullan.","Request too large. Shorten your description.")
+            : tr(`Sunucu isteği tamamlayamadı (${response.status}). Lütfen tekrar dene.`,`Request failed (${response.status}). Retry.`),
       );
     return parseAgentResponse(data);
   } catch (error) {
     if (error instanceof TypeError)
       throw new Error(
-        "Can’a ulaşamadık. Backend bağlantısını kontrol edip tekrar dene.",
+        tr("Can’a ulaşamadık. Backend bağlantısını kontrol edip tekrar dene.","Can is unavailable. Check the backend and retry."),
       );
     if (error instanceof DOMException && error.name === "AbortError")
-      throw new Error("İstek zaman aşımına uğradı. Lütfen tekrar dene.");
+      throw new Error(tr("İstek zaman aşımına uğradı. Lütfen tekrar dene.","Request timed out. Retry."));
     throw error;
   } finally {
     clearTimeout(timeout);

@@ -1,3 +1,4 @@
+import { tr } from "../locale";
 import { suggestions } from "../types/suggestions";
 export function Hero({
   onSuggest,
@@ -9,20 +10,20 @@ export function Hero({
   return (
     <section className="hero">
       <div className="hero-badge">
-        <span>✦</span> Kod yazmak hiç bu kadar kolay olmamıştı.
+        <span>✦</span> {tr("Kod yazmak hiç bu kadar kolay olmamıştı.","Coding has never been this easy.")}
       </div>
       <h1>
-        Bugün
+        {tr("Bugün","What are we")}
         <br />
-        <em>ne kodluyoruz?</em>
+        <em>{tr("ne kodluyoruz?","coding today?")}</em>
       </h1>
       <h2>
-        Sen söyle, Can kodlasın. <span>☕️</span>
+        {tr("Sen söyle, Can kodlasın.","You describe it, Can codes it.")} <span>☕️</span>
       </h2>
       <p>
-        Fikirlerini gerçeğe dönüştüren yapay zeka kod asistanı.
+        {tr("Fikirlerini gerçeğe dönüştüren yapay zeka kod asistanı.","Your AI coding assistant turns ideas into reality.")}
         <br />
-        Clinecan analiz eder, planlar, kod yazar ve senin için doğrular.
+        {tr("Clinecan analiz eder, planlar, kod yazar ve senin için doğrular.","Clinecan analyzes, plans, writes and verifies your code.")}
       </p>
       <div className="suggestions">
         {suggestions.map((s, i) => (

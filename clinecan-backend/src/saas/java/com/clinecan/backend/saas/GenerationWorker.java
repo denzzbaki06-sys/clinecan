@@ -34,7 +34,8 @@ class GenerationWorker {
         queue.claim().ifPresent(job -> {
             GenerationProvider.Result result;
             try {
-                result = "OPENAI".equals(job.engine()) ? ai.generate(job.prompt(),job.model())
+                var context=queue.context(job);
+                result = context.isPresent() ? queue.edit(context.get(),job) : "OPENAI".equals(job.engine()) ? ai.generate(job.prompt(),job.model())
                         : provider.generate(job.prompt(),job.model());
             } catch (OpenAiResponses.InputRejected rejected) {
                 queue.fail(job.id(),"INPUT_LIMIT");

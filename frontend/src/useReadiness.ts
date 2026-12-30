@@ -1,9 +1,10 @@
+import { tr } from "./locale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { checkReadiness, errorMessage, type Ready } from "./services/readiness";
 
 export function useReadiness() {
   const [ready, setReady] = useState<Ready | null>(null);
-  const [failure, setFailure] = useState(() => navigator.onLine ? "" : "Ağ bağlantısı yok.");
+  const [failure, setFailure] = useState(() => navigator.onLine ? "" : tr("Ağ bağlantısı yok.","Network offline."));
   const pending = useRef<AbortController | null>(null);
 
   const check = useCallback((background = false) => {
@@ -32,7 +33,7 @@ export function useReadiness() {
     function offline() {
       pending.current?.abort();
       setReady(null);
-      setFailure("Ağ bağlantısı yok.");
+      setFailure(tr("Ağ bağlantısı yok.","Network offline."));
     }
     const online = () => check();
     const poll = () => { if (navigator.onLine) check(true); };

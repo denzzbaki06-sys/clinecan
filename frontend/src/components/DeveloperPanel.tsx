@@ -1,3 +1,4 @@
+import { tr } from "../locale";
 import { artifactUrl, previewUrl } from "../services/executionApi";
 import type { ExecutionSnapshot } from "../services/executionApi";
 import { safePreviewProvider } from "../services/previewProvider";
@@ -90,11 +91,11 @@ export function CodeViewer({ file }: { file?: GeneratedFile }) {
     return (
       <div className="editor-empty">
         <span>⌘</span>
-        <h3>Bir fikir, binlerce olasılık.</h3>
+        <h3>{tr("Bir fikir, binlerce olasılık.","One idea, countless possibilities.")}</h3>
         <p>
-          Projen oluştuğunda dosyaların
+          {tr("Projen oluştuğunda dosyaların","Once your project is ready,")}
           <br />
-          burada seni bekliyor olacak.
+          {tr("burada seni bekliyor olacak.","your files will appear here.")}
         </p>
         <small>YOUR NEXT BUILD STARTS HERE</small>
       </div>
@@ -103,7 +104,7 @@ export function CodeViewer({ file }: { file?: GeneratedFile }) {
     <div
       className="code-scroll"
       tabIndex={0}
-      aria-label={`${file.path} içeriği`}
+      aria-label={`${file.path} ${tr("içeriği","contents")}`}
     >
       <pre>
         {file.content.split("\n").map((line, i) => (
@@ -136,7 +137,7 @@ export function PreviewPanel({ result, execution }: { result: AgentResponse | nu
 
   if (!result) return (
     <div className="preview-panel">
-      <div className="editor-empty"><span>▧</span><h3>Fikrine bir pencere aç.</h3><p>Başarılı derlemeden sonra çalışan uygulama burada açılacak.</p></div>
+      <div className="editor-empty"><span>▧</span><h3>{tr("Fikrine bir pencere aç.","See your idea take shape.")}</h3><p>{tr("Başarılı derlemeden sonra çalışan uygulama burada açılacak.","Your app will open here after a successful build.")}</p></div>
     </div>
   );
 
@@ -144,15 +145,15 @@ export function PreviewPanel({ result, execution }: { result: AgentResponse | nu
     <div className="preview-panel">
       <div className="preview-toolbar">
         <div className="preview-address">
-          ◇ &nbsp; {livePreview ? "İzole canlı önizleme" : hostedDemo ? "Hosted Demo hazır" : "Önizleme bekleniyor"}
+          ◇ &nbsp; {livePreview ? tr("İzole canlı önizleme","Isolated live preview") : hostedDemo ? tr("Hosted Demo hazır","Hosted Demo ready") : tr("Önizleme bekleniyor","Waiting for preview")}
         </div>
-        <div className="preview-controls" aria-label="Önizleme boyutu">
+        <div className="preview-controls" aria-label={tr("Önizleme boyutu","Preview size")}>
           {(["desktop", "tablet", "mobile"] as const).map(size => (
             <button key={size} className={viewport === size ? "active" : ""} onClick={() => setViewport(size)}>
               {size === "desktop" ? "Desktop" : size === "tablet" ? "Tablet" : "Mobile"}
             </button>
           ))}
-          <button onClick={() => setRefreshKey(key => key + 1)} disabled={!livePreview}>↻ Yenile</button>
+          <button onClick={() => setRefreshKey(key => key + 1)} disabled={!livePreview}>{tr("↻ Yenile","↻ Refresh")}</button>
         </div>
       </div>
 
@@ -160,7 +161,7 @@ export function PreviewPanel({ result, execution }: { result: AgentResponse | nu
         <div className="preview-stage">
           <iframe
             key={`${livePreview}-${refreshKey}`}
-            title={`${result.projectName} canlı önizleme`}
+            title={`${result.projectName} ${tr("canlı önizleme","live preview")}`}
             src={livePreview}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
@@ -173,38 +174,38 @@ export function PreviewPanel({ result, execution }: { result: AgentResponse | nu
             {hostedDemo
               ? "HOSTED DEMO"
               : execution?.build?.success
-                ? "PREVIEW HAZIRLANIYOR"
+                ? tr("PREVIEW HAZIRLANIYOR","PREPARING PREVIEW")
                 : "BUILD REQUIRED"}
           </small>
           <h2>{preview?.title}</h2>
           <p>
             {hostedDemo
-              ? "Kaynak üretimi ve doğrulama başarıyla tamamlandı. Canlı Docker önizlemesi yerel geliştirme ortamında kullanılabilir."
+              ? tr("Kaynak üretimi ve doğrulama başarıyla tamamlandı. Canlı Docker önizlemesi yerel geliştirme ortamında kullanılabilir.","Source generation and verification complete. Live Docker previews are available locally.")
               : execution?.build?.success
-                ? "Derleme başarılı ancak çalıştırılabilir preview URL'si henüz hazır değil."
-                : "Çalışan önizleme yalnızca başarılı Docker derlemesinden sonra açılır."}
+                ? tr("Derleme başarılı ancak çalıştırılabilir preview URL'si henüz hazır değil.","Build passed but the preview URL is not ready.")
+                : tr("Çalışan önizleme yalnızca başarılı Docker derlemesinden sonra açılır.","A live preview requires a successful Docker build.")}
           </p>
-          <span>{result.files.length} dosya oluşturuldu</span>
+          <span>{result.files.length} {tr("dosya oluşturuldu","files created")}</span>
         </div>
       )}
 
       <div className="preview-actions">
-        {download && <a className="preview-download" href={download} download="clinecan-build.zip">Projeyi İndir (.zip)</a>}
+        {download && <a className="preview-download" href={download} download="clinecan-build.zip">{tr("Projeyi İndir (.zip)","Download project (.zip)")}</a>}
         {execution?.build && (
           <span className={execution.build.success ? "preview-success" : "preview-failure"}>
             {execution.build.success
-              ? `✓ Docker build başarılı · ${execution.repairAttempts} onarım`
-              : "Derleme başarısız · executable preview yok"}
+              ? `✓ ${tr("Docker build başarılı","Docker build passed")} · ${execution.repairAttempts} ${tr("onarım","repairs")}`
+              : tr("Derleme başarısız · executable preview yok","Build failed · no executable preview")}
           </span>
         )}
       </div>
-      <p className="preview-note">Preview ayrı, sandboxed bir iframe içinde çalışır. <code>allow-same-origin</code> verilmez; Clinecan uygulamasının oturumuna ve JavaScript bağlamına erişemez.</p>
+      <p className="preview-note">{tr("Preview ayrı, sandboxed bir iframe içinde çalışır.","Preview runs in a separate sandboxed iframe.")} <code>allow-same-origin</code> {tr("verilmez; Clinecan uygulamasının oturumuna ve JavaScript bağlamına erişemez.","is disabled. The preview cannot access the Clinecan session or JavaScript context.")}</p>
     </div>
   );
 }
 export function TerminalPanel({ events }: { events: TerminalEvent[] }) {
   return (
-    <div className="terminal" role="log" aria-label="Agent olayları">
+    <div className="terminal" role="log" aria-label={tr("Agent olayları","Agent events")}>
       <p className="terminal-heading">CLINECAN / AGENT EVENTS</p>
       {events.map((event, i) => (
         <p key={i} className={event.error ? "terminal-error" : ""}>
@@ -214,7 +215,7 @@ export function TerminalPanel({ events }: { events: TerminalEvent[] }) {
         </p>
       ))}
       <p className="terminal-note">
-        Gerçek agent olayları gösterilir. Üretilen kod yalnızca izole sandbox içinde derlenir.
+        {tr("Gerçek agent olayları gösterilir. Üretilen kod yalnızca izole sandbox içinde derlenir.","Actual agent events. Generated code is built only in an isolated sandbox.")}
       </p>
       <span className="terminal-cursor">▌</span>
     </div>
@@ -248,13 +249,13 @@ export function DeveloperPanel({
     <aside className="developer-panel">
       <header className="developer-header">
         <span>⌘</span>
-        <strong>Geliştirici Alanı</strong>
+        <strong>{tr("Geliştirici Alanı","Developer area")}</strong>
         <span className="workspace-tag">WORKSPACE</span>
       </header>
       <div
         className="developer-tabs"
         role="tablist"
-        aria-label="Geliştirici panelleri"
+        aria-label={tr("Geliştirici panelleri","Developer panels")}
       >
         {["Code", "Preview", "Terminal"].map((t, i) => (
           <button
@@ -301,7 +302,7 @@ export function DeveloperPanel({
                   </button>
                 ))
               ) : (
-                <span>Henüz açık dosya yok</span>
+                <span>{tr("Henüz açık dosya yok","No open files yet")}</span>
               )}
             </div>
             <CodeViewer file={active} />
@@ -315,7 +316,7 @@ export function DeveloperPanel({
       <footer className="developer-footer">
         <span>
           <i className="online-dot" />{" "}
-          {result ? `${files.length} dosya` : "Dosya bekleniyor"}
+          {result ? `${files.length} dosya` : tr("Dosya bekleniyor","Waiting for files")}
         </span>
         <span>
           UTF-8 &nbsp;{" "}
@@ -325,9 +326,9 @@ export function DeveloperPanel({
       <div className="dev-note">
         <span>☕</span>
         <p>
-          Sen büyük düşün.
+          {tr("Sen büyük düşün.","Think big.")}
           <br />
-          <strong>Can detayları halleder.</strong>
+          <strong>{tr("Can detayları halleder.","Can handles the details.")}</strong>
         </p>
       </div>
     </aside>

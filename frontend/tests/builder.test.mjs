@@ -22,3 +22,18 @@ test("reject fake and oversized references before decode",async()=>{
     await assert.rejects(raster(file),e=>e.constructor===Error);
   }
 });
+
+import {move,plan} from "../src/saas/builder.ts";
+test("review multi-file changes without mutating input or losing history",()=>{
+  const candidate=plan(base,"title: Sunrise and blue background",[]);
+  assert.match(candidate[0].content,/Sunrise/);
+  assert.match(candidate[1].content,/#315ba3/);
+  assert.equal(base[1].content,"");
+  assert.match(plan(base,"repeat",["💬 add contact"])[0].content,/mailto/);
+  assert.throws(()=>plan(base,"a;b;c;d;e;f;g",[]));
+});
+test("move a subtree without overwriting siblings",()=>{
+  const files=[{path:"src/a",content:"ok"},{path:"b",content:"B"}];
+  assert.equal(move(files,"src","lib")[0].path,"lib/a");
+  assert.throws(()=>move(files,"src/a","b"));
+});
