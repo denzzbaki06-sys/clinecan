@@ -1,0 +1,18 @@
+# Opt-in dedicated staging overlay. Never combine with payment or AI overlays.
+services:
+  api:
+    environment:
+      SAAS_GITHUB_ENABLED: "true"
+      SAAS_GITHUB_CLIENT_ID: ${GH_APP_CLIENT_ID:?GitHub App client id required}
+      SAAS_GITHUB_CALLBACK: https://${GH_STAGE_HOST:?Staging hostname required}/api/saas/github/callback
+      SAAS_AI_MODE: simulation
+      SAAS_PAYMENTS_MODE: disabled
+    secrets:
+      - source: github-secret
+        target: saas.github.client-secret
+    networks: [private, outbound]
+networks:
+  outbound: {}
+secrets:
+  github-secret:
+    file: ${STAGE_SECRETS:?Use an external directory}/github-client-secret

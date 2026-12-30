@@ -1,5 +1,6 @@
 """Exercise the opt-in frontend against a disposable local SaaS database."""
 import os
+import re
 import hashlib
 import subprocess
 from secrets import token_hex
@@ -121,8 +122,42 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     page.keyboard.insert_text("autosave")
     expect(page.get_by_text("Sürümler · v5")).to_be_visible()
     page.once("dialog",lambda dialog: dialog.accept())
+    # Simulate the GitHub adapter only. No provider or repository traffic.
+    commits = []
+    def github(route):
+        endpoint = route.request.url.split("/api/saas/github")[-1]
+        if endpoint == "":
+            route.fulfill(json={"enabled": True, "login": "tester"})
+        elif endpoint == "/preview":
+            route.fulfill(json={"approval":"once", "target":{"name":"tester/project","branch":"main","head":"a"*40},
+                                "changes":[{"path":"demo.js","before":"original","after":"replacement"}]})
+        elif endpoint == "/commit":
+            commits.append(route.request.post_data_json)
+            route.fulfill(json={"oid":"b"*40})
+        elif endpoint == "/disconnect":
+            route.fulfill(status=204)
+        else:
+            route.abort()
+    github_routes = re.compile(r"/api/saas/github(/.*)?$")
+    page.route(github_routes, github)
     page.get_by_text("Dosyayı sil").click()
     expect(page.get_by_text("Sürümler · v6")).to_be_visible()
+    page.get_by_text("GitHub · tester").click()
+    page.get_by_label("Özel depo").fill("tester/project")
+    page.get_by_text("Değişiklikleri incele",exact=True).click()
+    page.get_by_text("Δ demo.js").click()
+    expect(page.get_by_text("replacement",exact=True)).to_be_visible()
+    approve = page.get_by_text("Onayla ve commit oluştur")
+    page.once("dialog",lambda dialog: dialog.dismiss())
+    approve.click()
+    assert not commits
+    page.once("dialog",lambda dialog: dialog.accept())
+    approve.click()
+    expect(page.get_by_text("Commit · " + "b"*40)).to_be_visible()
+    assert commits == [{"approval":"once","approved":True}]
+    page.get_by_text("Bağlantıyı kaldır").click()
+    expect(page.get_by_text("Bağlantı başlat")).to_be_visible()
+    page.unroute(github_routes, github)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.reload()
     expect(page.get_by_text("Projelerim (1)")).to_be_visible()

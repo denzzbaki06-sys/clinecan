@@ -9,7 +9,7 @@ import java.util.*;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.web.util.WebUtils;
 
-/** Preflight adapter. Exchange is injected, never started by the simulation endpoint. */
+/** Session-bound authorization with single-use state and S256. */
 final class GithubAuthorization {
     interface Exchange {
         long verifiedUser(String code,String verifier,URI redirect);
@@ -22,7 +22,7 @@ final class GithubAuthorization {
     GithubAuthorization(String clientId,URI redirect){
         if(!clientId.matches("[A-Za-z0-9._-]{6,100}") || !"https".equals(redirect.getScheme()) ||
            redirect.getHost()==null || redirect.getUserInfo()!=null || redirect.getQuery()!=null ||
-           redirect.getFragment()!=null || !"/api/saas/github/callback".equals(redirect.getPath()))
+           redirect.getFragment()!=null || !"/api/saas/github/callback".equals(redirect.getRawPath()))
             throw new IllegalArgumentException("Invalid GitHub App configuration");
         this.clientId=clientId;
         this.redirect=redirect;
