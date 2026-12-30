@@ -1,0 +1,21 @@
+# Dedicated staging only. Never combine with provider-tests.yaml.
+services:
+  api:
+    environment:
+      SAAS_AI_MODE: simulation
+      SAAS_EDITS_ALLOW_PROVIDER: "false"
+      SAAS_PAYMENTS_MODE: iyzico-sandbox
+      SAAS_PAYMENTS_CALLBACK: https://${IYZICO_STAGE_HOST:?Set staging hostname}/api/saas/payments/callback
+    networks: [private, outbound]
+    secrets:
+      - source: sandbox-key
+        target: saas.payments.api-key
+      - source: sandbox-secret
+        target: saas.payments.secret
+networks:
+  outbound: {}
+secrets:
+  sandbox-key:
+    file: ${STAGE_SECRETS:?Set external directory}/sandbox-key
+  sandbox-secret:
+    file: ${STAGE_SECRETS:?Set external directory}/sandbox-secret

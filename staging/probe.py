@@ -47,3 +47,19 @@ assert request("me")["balance"] == 3
 assert request("models")["engine"] == "SIMULATION"
 assert request("payments/catalog")["provider"] == "DISABLED"
 assert any(cookie.secure and cookie.has_nonstandard_attr("HttpOnly") for cookie in jar)
+
+# Dedicated unauthenticated client. Disabled providers must never settle.
+anonymous = web.build_opener(web.ProxyHandler({}), web.HTTPSHandler(context=context))
+for route, body, media in [
+    ("callback", b"token=offline", "application/x-www-form-urlencoded"),
+    ("webhook", b'{"status":"SUCCESS"}', "application/json"),
+]:
+    url = base + "payments/" + route
+    for data in (None, body):
+        try:
+            anonymous.open(web.Request(url, data, {"Content-Type": media}), timeout=10)
+        except HTTPError as error:
+            assert error.code == 403, (route, error.code)
+        else:
+            raise AssertionError("Unexpected payment ingress acceptance")
+assert request("me")["balance"] == 3

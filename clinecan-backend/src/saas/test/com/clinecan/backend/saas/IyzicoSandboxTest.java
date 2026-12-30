@@ -19,6 +19,17 @@ class IyzicoSandboxTest {
     private final PaymentProvider.Order order = new PaymentProvider.Order(id, UUID.randomUUID(), UUID.randomUUID(),
             "START",20,1990,gateway.name(),"PENDING","test-token",null,null);
 
+    @Test void requiresCleanHttpsCallbackAndCredentials() {
+        String path = "/api/saas/payments/callback";
+        String url = "https://example.org" + path;
+        for (String bad : List.of("http://example.org" + path, "https://user@example.org" + path,
+                "https://example.org:8080" + path, url + "?token=x", url + "#fragment",
+                url.replace("callback","%63allback"), url + "/"))
+            assertThrows(IllegalArgumentException.class, () -> new IyzicoSandbox("test", secret, bad));
+        assertThrows(IllegalArgumentException.class, () -> new IyzicoSandbox("", secret, url));
+        assertThrows(IllegalArgumentException.class, () -> new IyzicoSandbox("test", " ", url));
+    }
+
     @Test void hppV3RejectsInvalidSignatureAndTampering() {
         var n = new PaymentProvider.Notice("CHECKOUT_FORM_AUTH","123","test-token",id.toString(),"SUCCESS");
         String signature = new CheckoutForm().generateSignature(secret,
@@ -73,6 +84,7 @@ class IyzicoSandboxTest {
                 assertEquals("https://sandbox-api.iyzipay.com",options.getBaseUrl());
                 assertEquals(id.toString(),request.getConversationId());
                 assertEquals(new BigDecimal("19.90"),request.getPaidPrice());
+                assertEquals("https://example.org/api/saas/payments/callback", request.getCallbackUrl());
                 assertEquals("VIRTUAL",request.getBasketItems().getFirst().getItemType());
                 var result = new CheckoutFormInitialize();
                 result.setStatus("success");

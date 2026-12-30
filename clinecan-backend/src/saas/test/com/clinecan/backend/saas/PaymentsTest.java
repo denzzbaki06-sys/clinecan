@@ -80,6 +80,41 @@ class PaymentsTest {
         assertEquals(2L,db.queryForObject("select sum(amount) from credit_transaction where owner=?",Long.class,owner));
     }
 
+    @Test void sandboxFailureAndRacingSignedNotificationsSettleOnce() throws Exception {
+        String secret = UUID.randomUUID().toString();
+        String payment = Long.toString(ThreadLocalRandom.current().nextLong(1,Long.MAX_VALUE));
+        var refunds = new AtomicInteger();
+        var gateway = new IyzicoSandbox("test", secret, "https://example.org/api/saas/payments/callback") {
+            public Checkout initialize(Order order) { return new Checkout(order.id().toString(), null); }
+            public String verify(Order order) { return payment; }
+            public boolean refund(Order order) { refunds.incrementAndGet(); return true; }
+            void notifyStore(PaymentStore payments, UUID id, String state) {
+                var notice = new Notice("CHECKOUT_FORM_AUTH",payment,id.toString(),id.toString(),state);
+                String signature = new com.iyzipay.model.CheckoutForm().generateSignature(secret,
+                    List.of(secret + notice.iyziEventType() + payment + id + id + state));
+                payments.webhook(notice, signature);
+            }
+        };
+        var payments = new PaymentStore(db,tx,gateway,ledger);
+        UUID declined = payments.create(email,"START",UUID.randomUUID()).id();
+        gateway.notifyStore(payments,declined,"FAILURE");
+        payments.callback(declined.toString());
+        assertEquals("FAILED",payments.orders(email).getFirst().get("state"));
+        assertEquals(3,workspace.dashboard(email).balance());
+        UUID paid = payments.create(email,"START",UUID.randomUUID()).id();
+        AtomicInteger count = new AtomicInteger();
+        parallel(() -> {
+            if (count.incrementAndGet()%2 == 0) payments.callback(paid.toString());
+            else gateway.notifyStore(payments,paid,"SUCCESS");
+        });
+        assertEquals(23,workspace.dashboard(email).balance());
+        parallel(() -> payments.refund(other,paid));
+        gateway.notifyStore(payments,paid,"SUCCESS");
+        assertEquals(1,refunds.get());
+        assertEquals(3,workspace.dashboard(email).balance());
+        assertEquals(3,workspace.dashboard(email).history().size());
+    }
+
     @Test void webhookReplayAndUncertainRefund() throws Exception {
         AtomicInteger refunds = new AtomicInteger();
         String token = UUID.randomUUID().toString();
