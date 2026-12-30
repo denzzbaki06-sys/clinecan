@@ -4,6 +4,7 @@ set -euo pipefail
 : "${RUNNER_TEMP:?Needs a disposable CI runner}"
 export STAGE_SECRETS="$RUNNER_TEMP/cc-stage-$RANDOM"
 export COMPOSE_PROJECT_NAME="cc-ci-$RANDOM"
+bash staging/iyzico-check.sh
 dc=(docker compose -f staging/compose.yaml)
 staging/ops.sh init
 trap '"${dc[@]}" down -v' EXIT

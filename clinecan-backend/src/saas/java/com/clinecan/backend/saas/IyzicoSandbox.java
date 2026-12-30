@@ -27,7 +27,9 @@ class IyzicoSandbox implements PaymentProvider {
                   @Value("${saas.payments.callback}") String callback) {
         URI uri = URI.create(callback);
         if (key.isBlank() || secret.isBlank() || !"https".equals(uri.getScheme()) || uri.getHost() == null
-                || !"/api/saas/payments/callback".equals(uri.getPath())) throw new IllegalArgumentException();
+                || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null
+                || (uri.getPort() != -1 && uri.getPort() != 443)
+                || !"/api/saas/payments/callback".equals(uri.getRawPath())) throw new IllegalArgumentException();
         options.setBaseUrl("https://sandbox-api.iyzipay.com");
         options.setApiKey(key);
         options.setSecretKey(secret);
