@@ -1,5 +1,6 @@
 """Exercise the opt-in frontend against a disposable local SaaS database."""
 import os
+import re
 import hashlib
 import subprocess
 from secrets import token_hex
@@ -137,7 +138,8 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
             route.fulfill(status=204)
         else:
             route.abort()
-    page.route("**/api/saas/github**", github)
+    github_routes = re.compile(r"/api/saas/github(/.*)?$")
+    page.route(github_routes, github)
     page.get_by_text("Dosyayı sil").click()
     expect(page.get_by_text("Sürümler · v6")).to_be_visible()
     page.get_by_text("GitHub · tester").click()
@@ -155,7 +157,7 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     assert commits == [{"approval":"once","approved":True}]
     page.get_by_text("Bağlantıyı kaldır").click()
     expect(page.get_by_text("Bağlantı başlat")).to_be_visible()
-    page.unroute("**/api/saas/github**", github)
+    page.unroute(github_routes, github)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.reload()
     expect(page.get_by_text("Projelerim (1)")).to_be_visible()
