@@ -25,7 +25,7 @@ function Tickets({admin=false,verified=true}:{admin?:boolean;verified?:boolean})
       setItems(rows);setPage(target);filter(status);
     }catch(error){
       const code=error instanceof ApiError?error.status:0;
-      show(code===429?t("Saatte en fazla beş bildirim gönderebilirsin.","Up to five reports per hour."):
+      show(code===429?t("İstek sınırına ulaşıldı. Biraz bekle. Hesap başına saatte en fazla beş bildirim gönderilebilir.","Request limit reached. Try later. Each account can submit up to five reports per hour."):
         code===422?t("Gizli bilgileri çıkar ve en az beş karakter yaz.","Remove secrets and enter at least five characters."):
         t("Durum doğrulanamadı. Listeyi yenile.","Could not confirm the result. Refresh the list."));
     }finally{setBusy(false)}

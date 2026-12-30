@@ -25,3 +25,7 @@ Bunlar kısa bağlam ve tek kullanıcı için yaklaşık başlangıç önerileri
 Apple Silicon üzerinde MLX veya Metal destekli llama.cpp kullanılabilir. Ollama yerel çalıştırmayı kolaylaştırır. Yalnız yerel model kullanın, bulut yönlendirmesini kapatın ve dinleme adresini 127.0.0.1 ile sınırlayın. Ağırlıkların lisansını, sistem sürümünü ve boş disk alanını indirmeden önce kontrol edin. Donanım ve enerji tüketimi ayrıca değerlendirilmelidir.
 
 ClineCan Responses API, ön token sayımı, model kimliği, kullanım ölçümü ve dosya doğrulaması bekler. OpenAI uyumlu sohbet uç noktası tek başına yeterli değildir. İlk değerlendirmeyi uygulama dışında sentetik girdilerle yapın. Aynı görevi 10 kez çalıştırıp süre, en yüksek bellek, kesilen çıktı, geçerli JSON, derleme ve test başarı oranını kaydedin. Yerel sonucu OpenAI kullanımı olarak faturalandırmayın.
+
+## Kapasite sınırı
+
+Mevcut güvenlik katmanında aynı sunucu örneğinin 60 saniyede 20 POST ve 300 diğer istek hakkı tüm kullanıcılar arasında paylaşılır. 429 durumunda Retry-After süresini bekleyin. Kişisel bildirim sınırı bundan bağımsızdır. İlk pilotları sırayla yürütün. Daha geniş beta öncesinde kullanıcı ve rota bazlı adil paylaşımı, toplam harcama ve kaynak korumasını da koruyarak tasarlayın. İş kuyruğunun eşzamanlılık testi HTTP kapasitesini ölçmez.
