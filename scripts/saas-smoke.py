@@ -53,7 +53,13 @@ TCPServer.allow_reuse_address = True
 with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwright:
     Thread(target=inbox.serve_forever, daemon=True).start()
     browser = playwright.chromium.launch(executable_path=which("chromium") or which("google-chrome"))
-    page = browser.new_page(viewport={"width": 390, "height": 844})
+    width = int(os.getenv("BETA_WIDTH","390"))
+    page = browser.new_page(viewport={"width": width, "height": 844})
+    def check_layout():
+        for size in (390,820,1440):
+            page.set_viewport_size({"width":size,"height":844})
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), size
+        page.set_viewport_size({"width":width,"height":844})
     page.set_default_timeout(12000)
     page.goto("http://localhost:5174")
     page.get_by_role("button",name="Türkçe / English").click()
@@ -83,8 +89,18 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     page.get_by_text("Tercihleri uygula").click()
     expect(page.get_by_text("Tercihler güncellendi.")).to_be_visible()
     page.get_by_text("Bildirimler",exact=True).click()
+    page.get_by_role("button",name="İlk adımlar ve geri bildirim").click()
+    dialog=page.get_by_role("dialog")
+    expect(dialog.get_by_text("Simülasyon ·",exact=False)).to_be_visible()
+    dialog.get_by_text("Hata bildir veya öneri paylaş").click()
+    dialog.get_by_label("Açıklama").fill("Tablet test <b>text only</b>")
+    dialog.get_by_text("Bildirim gönder").click()
+    expect(dialog.get_by_text("Tablet test <b>text only</b>",exact=True)).to_be_visible()
+    expect(dialog.get_by_text("Hata · Açık")).to_be_visible()
+    check_layout()
+    dialog.get_by_text("Kapat",exact=True).click()
     page.get_by_label("Adın").fill("Deniz")
-    page.get_by_text("Kaydet").click()
+    page.get_by_role("button",name="Kaydet",exact=True).click()
     expect(page.get_by_text("Merhaba, Deniz")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("combobox", name="Model").select_option("ADVANCED")
@@ -103,9 +119,10 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
     expect(page.get_by_text("Kaydedildi.", exact=True)).to_be_visible()
     page.get_by_text("Önizle", exact=True).click()
     expect(page.frame_locator("iframe").get_by_text("Editor test")).to_be_visible()
+    check_layout()
     assert page.locator("iframe").get_attribute("sandbox") == "allow-scripts"
     with page.expect_download() as result:
-        page.get_by_text("ZIP indir").click()
+        page.get_by_text("ZIP indir",exact=True).click()
     with ZipFile(result.value.path()) as archive:
         assert b"Editor test" in archive.read("src/App.tsx")
     page.get_by_text("Önizlemeyi kapat").click()
@@ -183,6 +200,7 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
         page.get_by_text("Verilerimi indir",exact=True).click()
     import json
     exported=json.loads(export.value.path().read_text())
+    assert len(exported["feedback"]) == 1
     assert len(exported['versions'])==6 and 'password_hash' not in exported['profile']
     page.get_by_text("Kredi mağazası").click()
     if os.getenv("SAAS_PAYMENTS_MODE") == "mock":
@@ -198,7 +216,7 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
         expect(page.get_by_role("heading", name="21 kredi", exact=True)).to_be_visible(timeout=15000)
         page.get_by_role("button", name="local-demo", exact=False).click()
         with page.expect_download() as full:
-            page.get_by_text("ZIP indir").click()
+            page.get_by_text("ZIP indir",exact=True).click()
         full.value.save_as(os.environ["FULLSTACK_ARCHIVE"])
         page.get_by_role("combobox", name="Uygulama türü").select_option("SQL:tasks")
         page.get_by_label("Proje fikri").fill("SQLite demo")
@@ -206,7 +224,7 @@ with TCPServer(("127.0.0.1", 1025), Inbox) as inbox, sync_playwright() as playwr
         expect(page.get_by_role("heading", name="20 kredi",exact=True)).to_be_visible(timeout=15000)
         page.get_by_role("button", name="tasks ·",exact=False).first.click()
         with page.expect_download() as sql:
-            page.get_by_text("ZIP indir").click()
+            page.get_by_text("ZIP indir",exact=True).click()
         sql.value.save_as(os.environ["FULLSTACK_ARCHIVE"]+".sql.zip")
         print("Verified invite, mailbox, mock checkout, editor, preview and ZIP")
     else:

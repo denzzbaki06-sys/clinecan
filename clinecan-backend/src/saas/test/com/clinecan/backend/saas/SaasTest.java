@@ -99,6 +99,9 @@ class SaasTest {
             a.call("GET", "payments/orders", "", 401);
             a.call("POST", "register", "{}", 403);
             a.login(email);
+            String report=json.writeValueAsString(Map.of("kind","BUG","body","missing preview","requestId",UUID.randomUUID()));
+            a.call("POST","feedback",report,403);
+            a.call("GET","admin/feedback?state=OPEN","",403);
             assertEquals("USER", a.get("me").get("role").asString());
             a.call("GET", "admin/stats", "", 403);
             a.call("PUT", "me", "{\"name\":\"Deniz\"}", 200);
@@ -111,6 +114,15 @@ class SaasTest {
             String verify = json.writeValueAsString(Map.of("token", code()));
             a.call("POST", "verify", verify, 200);
             a.call("POST", "verify", verify, 400);
+            var csrf=a.token;
+            a.token=null;
+            a.call("POST","feedback",report,403);
+            a.token=csrf;
+            a.call("POST","feedback",report.replace("missing preview","sk-"+"a".repeat(32)),422);
+            String ticket=json.readTree(a.call("POST","feedback",report,200)).asString();
+            a.call("POST","feedback",report.replace("missing","other"),409);
+            a.call("PUT","admin/feedback/"+ticket,"{}",403);
+            assertEquals(ticket,a.get("feedback").get(0).get("id").asString());
             String result = a.call("POST", "projects", body, 202);
             String id = json.readTree(result).get("id").asString();
             assertEquals(id, json.readTree(a.call("POST", "projects", body, 202)).get("id").asString());
@@ -124,6 +136,7 @@ class SaasTest {
             assertEquals(2, a.get("me").get("balance").asInt());
             assertTrue(a.get("projects/" + id).isArray());
             b.login("other" + email);
+            assertEquals(0,b.get("feedback").size());
             b.call("GET", "projects/" + id, "", 404);
             b.call("GET","projects/" + id + "/archive","",404);
             String editor = "projects/" + id + "/editor";
@@ -152,6 +165,12 @@ class SaasTest {
             db.update("update account set role='ADMIN' where email=?", email);
             a.token = a.get("csrf").get("token").asString();
             a.call("POST", "login", "email=" + email + "&password=" + password, 204);
+            a.token=a.get("csrf").get("token").asString();
+            assertTrue(a.get("admin/feedback?state=OPEN").isArray());
+            var review=json.writeValueAsString(Map.of("previous","OPEN","state","REVIEW"));
+            a.call("PUT","admin/feedback/"+ticket,review,200);
+            a.call("PUT","admin/feedback/"+ticket,review,409);
+            assertEquals("REVIEW",a.get("feedback").get(0).get("state").asString());
             assertTrue(a.get("admin/usage").isArray());
             assertTrue(a.get("admin/finance").has("estimatedTry"));
             assertEquals(0,a.get("admin/finance").get("realRevenue").asInt());
@@ -334,9 +353,35 @@ class SaasTest {
     @Autowired ProjectEditor editor;
     @Autowired GithubPreview github;
 
+    @Autowired BetaFeedback feedback;
+    @Test void concurrentReportsAreBoundedAndIdempotent() throws Exception {
+        verified();
+        var shared=new BetaFeedback.Report(UUID.randomUUID(),"IDEA","Tablet mode");
+        try(var pool=Executors.newFixedThreadPool(8)){
+            var ids=new HashSet<UUID>();
+            for(var f:pool.invokeAll(Collections.nCopies(16,(Callable<UUID>)()->feedback.submit(()->email,shared))))
+                ids.add(f.get(15,TimeUnit.SECONDS));
+            assertEquals(1,ids.size());
+            Callable<Integer> submit=()->{
+                try {
+                    feedback.submit(()->email,new BetaFeedback.Report(UUID.randomUUID(),"BUG","Missing preview"));
+                    return 1;
+                } catch(ResponseStatusException e){
+                    assertEquals(429,e.getStatusCode().value());
+                    return 0;
+                }
+            };
+            int added=0;
+            for(var f:pool.invokeAll(Collections.nCopies(12,submit))) added+=f.get(15,TimeUnit.SECONDS);
+            assertEquals(4,added);
+            assertEquals(5,feedback.mine(()->email).size());
+            assertEquals(3,service.dashboard(email).balance());
+        }
+    }
+
     @Test void simultaneousOwnersAndRetries() throws Exception {
         var users=new ArrayList<String>();
-        for(int i=0;i<6;i++){
+        for(int i=0;i<12;i++){
             String address=i+email;
             service.register(address,"Ada",password);
             db.update("update account set verified=true where email=?",address);
@@ -345,11 +390,11 @@ class SaasTest {
         var requests=new ArrayList<Callable<UUID>>();
         for(String address: users) {
             UUID key=UUID.randomUUID();
-            for(int i=0;i<5;i++) requests.add(()->queue.enqueue(address,key,"demo").id());
+            for(int i=0;i<8;i++) requests.add(()->queue.enqueue(address,key,"demo").id());
         }
         Collections.shuffle(requests);
         long start=System.nanoTime();
-        try(var pool=Executors.newFixedThreadPool(8)){
+        try(var pool=Executors.newFixedThreadPool(12)){
             var jobs=new HashSet<UUID>();
             for(var f:pool.invokeAll(requests)) jobs.add(f.get());
             assertEquals(users.size(),jobs.size());
@@ -360,7 +405,7 @@ class SaasTest {
                 assertEquals(3,service.dashboard(address).balance());
             }
         }
-        System.out.println("storage52 6 users 30 admissions plus refunds ms="+(System.nanoTime()-start)/1000000);
+        System.out.println("beta64 12 users 96 admissions plus refunds ms="+(System.nanoTime()-start)/1000000);
     }
 
     @Test void meteredForkAndHistoryQuota() throws Exception {
