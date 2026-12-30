@@ -32,6 +32,64 @@ def request(path, payload=None):
     with client.open(web.Request(base + path, data, headers), timeout=10) as response:
         return json.loads(response.read() or b"null")
 
+if os.environ.get("PILOT_TEST") == "1":
+    import time
+
+    def pilot(*args):
+        return subprocess.check_output(["staging/pilot.sh", *args], text=True).strip()
+
+    def select_user(name):
+        global auth
+        jar.clear()
+        auth = base64.b64encode((name + ":" + pilot("password", name)).encode()).decode()
+
+    def denied(*args):
+        result = subprocess.run(["staging/pilot.sh", *args], stdout=subprocess.DEVNULL)
+        assert result.returncode != 0
+
+    denied("invite", "guest1")
+    denied("password", "guest6")
+    for name in ("founder", "guest1"):
+        select_user(name)
+        login = {"email": name + "@example.invalid", "password": secrets.token_hex(24)}
+        request("register", dict(login, name=name, invitation=pilot("invite", name)))
+        if name == "founder":
+            denied("founder")
+        request("login", login)
+        for attempt in range(10):
+            try:
+                token = pilot("code", name)
+                break
+            except subprocess.CalledProcessError:
+                time.sleep(1)
+        else:
+            raise AssertionError("Mailpit verification unavailable")
+        request("verify", {"token":token})
+        denied("code", name)
+        assert request("me")["verified"]
+        if name == "founder":
+            pilot("founder")
+            select_user(name)
+            request("login", login)
+            assert request("me")["role"] == "ADMIN"
+            request("admin/stats")
+        else:
+            assert request("me")["role"] == "USER"
+            try:
+                request("admin/stats")
+            except HTTPError as e:
+                assert e.code == 403
+            else:
+                raise AssertionError("Guest reached admin endpoint")
+    denied("founder")
+    for number in range(2,6):
+        assert len(pilot("invite", "guest" + str(number))) == 64
+    jar.clear()
+    auth = base64.b64encode(("operator:" + password).encode()).decode()
+    # Let the gateway's short burst window drain before the existing probe.
+    time.sleep(5)
+    print("Local founder, five invitation slots, guest separation and Mailpit passed")
+
 address = secrets.token_hex(10) + "@example.org"
 user = {"email": address, "password": secrets.token_hex(24)}
 try:

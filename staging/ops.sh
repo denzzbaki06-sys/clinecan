@@ -3,9 +3,10 @@
 set -euo pipefail
 umask 077
 : "${STAGE_SECRETS:?Use a private directory outside the repository}"
+export STAGE_SECRETS
+STAGE_SECRETS=$(python3 -c 'import os; print(os.path.realpath(os.environ["STAGE_SECRETS"]))')
 cd "$(dirname "$0")"
-case "$(realpath -m "$STAGE_SECRETS")/" in "$(realpath ..)"/*) echo "Use an external directory" >&2; exit 1;; esac
-export STAGE_SECRETS="$(realpath -m "$STAGE_SECRETS")"
+case "$STAGE_SECRETS/" in "$(cd .. && pwd -P)"/*) echo "Use an external directory" >&2; exit 1;; esac
 compose=(docker compose -f compose.yaml)
 db() { "${compose[@]}" exec -T db "$@"; }
 sql() { db psql -X -v ON_ERROR_STOP=1 -U stage -d stage "$@"; }
