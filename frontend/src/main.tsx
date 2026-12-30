@@ -1,3 +1,5 @@
+import { english } from "./locale";
+document.documentElement.lang=english?"en":"tr";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";

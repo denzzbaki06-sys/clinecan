@@ -1,26 +1,27 @@
+import { tr } from "../locale";
 import type { AgentResponse, AgentStep } from "../types/agent";
 const initial: AgentStep[] = [
   {
     name: "ANALYZE",
     status: "IDLE",
-    message: "Fikrini ve gereksinimlerini anlıyor...",
+    message: tr("Fikrini ve gereksinimlerini anlıyor...","Understanding your idea and requirements..."),
   },
   {
     name: "PLAN",
     status: "IDLE",
-    message: "Proje yapısını ve mimariyi planlıyor...",
+    message: tr("Proje yapısını ve mimariyi planlıyor...","Planning the project structure and architecture..."),
   },
   {
     name: "GENERATE",
     status: "IDLE",
-    message: "React ve TypeScript dosyalarını oluşturuyor...",
+    message: tr("React ve TypeScript dosyalarını oluşturuyor...","Creating React and TypeScript files..."),
   },
   {
     name: "VALIDATE",
     status: "IDLE",
-    message: "Dosya yollarını ve içeriği statik olarak doğruluyor...",
+    message: tr("Dosya yollarını ve içeriği statik olarak doğruluyor...","Checking paths and file contents..."),
   },
-  { name: "BUILD", status: "IDLE", message: "İzole ortamda TypeScript ve Vite derlemesi..." },
+  { name: "BUILD", status: "IDLE", message: tr("İzole ortamda TypeScript ve Vite derlemesi...","Building TypeScript and Vite in isolation...") },
 ];
 export function AgentStepItem({
   step,
@@ -52,9 +53,9 @@ export function AgentStepItem({
           {
             IDLE: "Bekliyor",
             PENDING: "Bekliyor",
-            RUNNING: "Çalışıyor",
-            COMPLETED: "Tamamlandı",
-            FAILED: "Başarısız",
+            RUNNING: tr("Çalışıyor","Running"),
+            COMPLETED: tr("Tamamlandı","Completed"),
+            FAILED: tr("Başarısız","Failed"),
           }[step.status]
         }
       </small>
@@ -88,21 +89,21 @@ export function AgentPanel({
         <span className="agent-icon">⌘</span>
         <div>
           <h2>Clinecan Agent</h2>
-          <p>Projeni analiz ediyor, planlıyor, kodluyor ve doğruluyor...</p>
+          <p>{tr("Projeni analiz ediyor, planlıyor, kodluyor ve doğruluyor...","Analyzing, planning, coding and verifying your project...")}</p>
         </div>
         <span className={`status-badge ${busy ? "pulsing" : ""}`}>
           {busy
-            ? "Çalışıyor"
+            ? tr("Çalışıyor","Running")
             : failed || result?.status === "FAILED"
               ? "Hata"
               : result
-                ? "Tamamlandı"
+                ? tr("Tamamlandı","Completed")
                 : "Bekliyor"}
         </span>
       </header>
       {busy && (
         <p className="pending" role="status">
-          <span className="spinner" /> Can çalışıyor. Aşamalar canlı olarak güncelleniyor.
+          <span className="spinner" /> {tr("Can çalışıyor. Aşamalar canlı olarak güncelleniyor.","Can is working. Steps update live.")}
         </p>
       )}
       {result?.summary && (
@@ -113,7 +114,7 @@ export function AgentPanel({
       )}
       {result?.generationMode === "DEMO" && (
         <p className="demo-note">
-          Demo Mode · Şablon tabanlı üretim. LLM çağrısı yapılmadı.
+          {tr("Demo Mode · Şablon tabanlı üretim. LLM çağrısı yapılmadı.","Demo Mode · Template generation. No LLM request.")}
         </p>
       )}
       <ol>
@@ -124,14 +125,14 @@ export function AgentPanel({
       <footer>
         <span>◇</span>{" "}
         {build?.success
-          ? "Can halletti. ☕️ İzole derleme başarılı."
+          ? tr("Can halletti. ☕️ İzole derleme başarılı.","Can did it. ☕️ Isolated build passed.")
           : hostedDemo
-            ? "Hosted Demo doğrulaması tamamlandı. ☕️"
+            ? tr("Hosted Demo doğrulaması tamamlandı. ☕️","Hosted Demo verified. ☕️")
             : build
-              ? "İzole derleme başarısız."
+              ? tr("İzole derleme başarısız.","Isolated build failed.")
               : result
-                ? "Yapısal doğrulama • derleme sonucu yok"
-                : "Fikrin sende. İlk adım Can’da."}
+                ? tr("Yapısal doğrulama • derleme sonucu yok","Structural checks • no build result")
+                : tr("Fikrin sende. İlk adım Can’da.","Your idea. Can’s first step.")}
         <span>POWERED BY CLINECAN</span>
       </footer>
     </section>

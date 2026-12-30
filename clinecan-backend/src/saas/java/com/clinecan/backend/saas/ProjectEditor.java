@@ -22,7 +22,11 @@ import tools.jackson.databind.ObjectMapper;
 class ProjectEditor {
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    ProjectEditor(JdbcTemplate db, ObjectMapper json) {
+    @org.springframework.beans.factory.annotation.Value("${saas.edits.allow-provider:false}")
+    private boolean providerEdits;
+    private final GenerationQueue queue;
+    ProjectEditor(JdbcTemplate db, ObjectMapper json, GenerationQueue queue) {
+        this.queue=queue;
         this.db = db;
         this.json = json;
     }
@@ -38,6 +42,31 @@ class ProjectEditor {
             where p.id=? and a.email=?
             """, (r,i) -> new Document(r.getLong(1), List.of(json.readValue(r.getString(2),GeneratedFile[].class))),
             id,user.getName()).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    record Fork(@NotNull UUID requestId, @NotNull Long revision, @NotBlank @Size(max=480) String instruction,
+                @NotNull ModelRate model, @Positive int quote) {}
+
+    // Paid edits use a separate candidate project. Settlement never overwrites the source.
+    @Transactional
+    @PostMapping("/candidates")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    GenerationQueue.Job fork(Principal user,@PathVariable UUID id,@Valid @RequestBody Fork fork) {
+        WorkspaceQuota.lock(db,user.getName());
+        var doc=load(user,id);
+        if (doc.revision()!=fork.revision()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (fork.model()==ModelRate.DEMO || doc.files().stream().noneMatch(f->f.path().equals("index.html"))
+                || doc.files().stream().anyMatch(f->!Set.of("index.html","style.css","app.js","server.mjs").contains(f.path())))
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY);
+        var job=queue.enqueue(user.getName(),fork.requestId(),fork.instruction(),fork.model(),fork.quote());
+        if ("OPENAI".equals(job.engine()) && !providerEdits)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (db.update("""
+            insert into edit_source(job,project_id,revision) values(?,?,?)
+            on conflict(job) do update set job=excluded.job
+            where edit_source.project_id=excluded.project_id and edit_source.revision=excluded.revision
+            """,job.id(),id,doc.revision())!=1) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        return job;
     }
 
     record Change(@NotNull @PositiveOrZero Long revision, @NotBlank @Size(max=500) String instruction,
@@ -74,6 +103,7 @@ class ProjectEditor {
     @Transactional
     @PostMapping("/versions")
     Document commit(Principal user, @PathVariable UUID id, @Valid @RequestBody Change change) {
+        UUID owner = WorkspaceQuota.lock(db,user.getName());
         Document original = load(user,id);
         if (original.revision != change.revision) throw new ResponseStatusException(HttpStatus.CONFLICT);
         Set<String> names = new HashSet<>();
@@ -96,6 +126,7 @@ class ProjectEditor {
         db.update("insert into project_version(project_id,revision,files,instruction) values(?,?,?,?)",
             id,original.revision,json.writeValueAsString(original.files),change.instruction);
         db.update("delete from project_version where project_id=? and revision<=?",id,original.revision-25);
+        WorkspaceQuota.enforce(WorkspaceQuota.fits(db,owner,0,false));
         return new Document(original.revision+1,change.files);
     }
 

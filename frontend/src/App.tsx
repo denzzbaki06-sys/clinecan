@@ -1,3 +1,4 @@
+import { tr, pageTitle, toggleLanguage } from "./locale";
 import { useEffect, useState, useRef } from "react";
 import { Sidebar } from "./components/Sidebar";
 import type { Page } from "./components/Sidebar";
@@ -25,9 +26,9 @@ function App() {
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const { ready, failure, check } = useReadiness();
-  const connection = ready ? "Bağlı" : failure ? "Çevrimdışı" : "Kontrol ediliyor…";
-  const mode = ready ? modeLabel(ready.generationMode, null) : "Mod bilinmiyor";
-  const sandbox = ready ? sandboxLabels[ready.sandbox] : "Durum bilinmiyor";
+  const connection = ready ? tr("Bağlı","Connected") : failure ? tr("Çevrimdışı","Offline") : tr("Kontrol ediliyor…","Checking…");
+  const mode = ready ? modeLabel(ready.generationMode, null) : tr("Mod bilinmiyor","Unknown mode");
+  const sandbox = ready ? sandboxLabels[ready.sandbox] : tr("Durum bilinmiyor","Unknown status");
   const [page, setPage] = useState<Page>("Ana Sayfa");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,7 +37,7 @@ function App() {
   const [runs, setRuns] = useState<Record<string, ExecutionSnapshot>>({});
   const [history, setHistory] = useState<AgentResponse[]>([]);
   const [events, setEvents] = useState<TerminalEvent[]>(() => [
-    event("Clinecan çalışma alanı açıldı."),
+    event(tr("Clinecan çalışma alanı açıldı.","Clinecan workspace opened.")),
   ]);
   function suggest(text: string) {
     setPrompt(text);
@@ -51,7 +52,7 @@ function App() {
     setExecution(null); setLive([]);
     setError("");
     setPage("Ana Sayfa");
-    setEvents([event("Yeni proje başlatıldı.")]);
+    setEvents([event(tr("Yeni proje başlatıldı.","New project started."))]);
   }
   function selectProject(r: AgentResponse) {
     if (busy) return;
@@ -60,13 +61,13 @@ function App() {
     setPrompt(r.originalPrompt);
     setError(
       r.status === "FAILED"
-        ? "Bu proje doğrulanamadı. Agent adımlarını incele."
+        ? tr("Bu proje doğrulanamadı. Agent adımlarını incele.","Verification failed. Check agent steps.")
         : "",
     );
     setPage("Ana Sayfa");
     setEvents([
       event(
-        "Bu oturumdaki proje açıldı. Aşağıdaki adımlar kayıtlı sonuçtan alındı.",
+        tr("Bu oturumdaki proje açıldı. Aşağıdaki adımlar kayıtlı sonuçtan alındı.","Opened this session’s project. Steps shown are from the saved result."),
       ),
       ...executionEvents(r),
     ]);
@@ -74,14 +75,14 @@ function App() {
   async function submit() {
     if (busy || !ready) return;
     if (!prompt.trim()) {
-      setError("Bir fikre ihtiyacımız var. Projeni birkaç kelimeyle anlat.");
+      setError(tr("Bir fikre ihtiyacımız var. Projeni birkaç kelimeyle anlat.","Describe your project in a few words."));
       return;
     }
     setBusy(true);
     setError("");
     setResult(null);
     setExecution(null); setLive([]);
-    setEvents([event("İstek backend’e gönderildi. Sonuç bekleniyor.")]);
+    setEvents([event(tr("İstek backend’e gönderildi. Sonuç bekleniyor.","Sent to the backend. Waiting for results."))]);
     try {
       active.current = new AbortController();
       const snapshot = await runExecution(prompt.trim(), progress => {
@@ -98,7 +99,7 @@ function App() {
 
 
       if (data.status === "FAILED")
-        setError(data.error?.message ?? "Proje oluşturulamadı.");
+        setError(data.error?.message ?? tr("Proje oluşturulamadı.","Could not create project."));
     } catch (e) {
       const message = errorMessage(e);
       if (!active.current?.signal.aborted) check();
@@ -122,7 +123,7 @@ function App() {
       <div className="main-shell">
         <header className="topbar">
           <div>
-            Çalışma alanı <span>/</span> <strong>{page}</strong>
+            {tr("Çalışma alanı","Workspace")} <span>/</span> <strong>{pageTitle(page)}</strong>
           </div>
           <div>
             <span
@@ -142,7 +143,7 @@ function App() {
               <span>Docker · {sandbox}</span>
               {failure && <span className="connection-error">{failure}</span>}
               <button type="button" disabled={!ready && !failure} onClick={() => check()}>
-                {failure ? "Yeniden bağlan" : "Kontrol et"}
+                {failure ? tr("Yeniden bağlan","Reconnect") : tr("Kontrol et","Check")}
               </button>
             </div>
             {page === "Ana Sayfa" ? (
@@ -156,16 +157,16 @@ function App() {
                   busy={busy}
                   error={error}
                 />
-                {busy && <button className="cancel-execution" onClick={() => active.current?.abort()}>İşlemi iptal et</button>}
+                {busy && <button className="cancel-execution" onClick={() => active.current?.abort()}>{tr("İşlemi iptal et","Cancel")}</button>}
                 <AgentPanel result={result} busy={busy} failed={!!error} steps={live.length ? liveSteps(live) : undefined} build={execution?.build} />
               </>
             ) : (
               <section className="utility-page">
                 <span className="eyebrow">CLINECAN WORKSPACE</span>
-                <h1>{page}</h1>
+                <h1>{pageTitle(page)}</h1>
                 {page === "Şablonlar" ? (
                   <>
-                    <p>Bir başlangıç fikri seç, kendi detaylarını ekle.</p>
+                    <p>{tr("Bir başlangıç fikri seç, kendi detaylarını ekle.","Pick a starter and add your details.")}</p>
                     {suggestions.map((s) => (
                       <button
                         disabled={busy}
@@ -179,8 +180,7 @@ function App() {
                 ) : page === "Projelerim" ? (
                   <>
                     <p>
-                      Bu oturumda oluşturulan projeler. Sayfa yenilendiğinde
-                      geçmiş temizlenir.
+                      {tr("Bu oturumda oluşturulan projeler. Sayfa yenilendiğinde geçmiş temizlenir.","Projects from this session. Refreshing clears this history.")}
                     </p>
                     {history.length ? (
                       history.map((r, i) => (
@@ -190,31 +190,32 @@ function App() {
                           onClick={() => selectProject(r)}
                         >
                           {r.originalPrompt}{" "}
-                          <small>{r.files.length} dosya</small>
+                          <small>{r.files.length} {tr("dosya","files")}</small>
                         </button>
                       ))
                     ) : (
                       <button disabled={busy || !ready} onClick={reset}>
-                        İlk projeni oluştur →
+                        {tr("İlk projeni oluştur →","Create your first project →")}
                       </button>
                     )}
                   </>
                 ) : (
                   <>
-                    <p><strong>Bağlantı Durumu</strong></p>
+                    <p><strong>{tr("Bağlantı Durumu","Connection")}</strong></p>
                     <p>Clinecan Backend · {connection}</p>
 
-                    <p><strong>Çalışma Modu</strong></p>
+                    <p><strong>{tr("Çalışma Modu","Operating mode")}</strong></p>
                     <p>{mode}</p>
 
-                    <p><strong>Altyapı</strong></p>
+                    <button disabled={busy} onClick={toggleLanguage}>Türkçe / English</button>
+                    <p><strong>{tr("Altyapı","Infrastructure")}</strong></p>
                     <p>Docker sandbox · {sandbox}</p>
                   </>
                 )}
               </section>
             )}
             <footer className="main-footer">
-              FİKİRDEN KODA, BİR KAHVE MOLASINDA.<span>Clinecan © 2026</span>
+              {tr("FİKİRDEN KODA, BİR KAHVE MOLASINDA.","FROM IDEA TO CODE OVER COFFEE.")}<span>Clinecan © 2026</span>
             </footer>
           </main>
           <DeveloperPanel

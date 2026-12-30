@@ -4,6 +4,8 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 import sys
+import uuid
+from subprocess import TimeoutExpired
 
 probe = """
 import {spawn} from 'node:child_process';
@@ -27,18 +29,42 @@ try {
 with TemporaryDirectory() as directory, ZipFile(sys.argv[1]) as archive:
     root = Path(directory)
     root.chmod(0o755)
-    names = {"server.mjs", "style.css", "app.js", "index.html"}
-    assert len(archive.infolist()) == len(names) and set(archive.namelist()) == names
+    web = {"style.css", "app.js", "index.html"}
+    backend = {"server.mjs"}
+    names = set(archive.namelist())
+    if len(archive.infolist()) != len(names) or names not in [web, backend, web|backend]:
+        raise ValueError("Unsupported project layout")
+    if names == web:
+        probe = """
+        import {readFileSync} from 'node:fs';
+        import {Script} from 'node:vm';
+        import assert from 'node:assert/strict';
+        new Script(readFileSync('app.js','utf8'));
+        assert.match(readFileSync('index.html','utf8'),/app.js/);
+        console.log('Static entry point and JS syntax passed');
+        """
+    elif names == backend:
+        probe=probe[:probe.index("  assert.equal(page?.status")] + """
+          assert.equal(page?.status,404);
+          assert.ok(Array.isArray(await (await fetch(url+'/api/tasks')).json()));
+          console.log('Isolated backend and database passed');
+        } finally {child.kill();}
+        """
     for entry in archive.infolist():
-        assert entry.file_size <= 250000
+        if entry.file_size > 1000000: raise ValueError("Oversized file")
         file = root / entry.filename
         file.write_bytes(archive.read(entry))
         file.chmod(0o444)
     if sys.argv[1].endswith(".sql.zip"):
         probe = probe.replace("['Demo']", "['Tasarımı incele','Testleri çalıştır','Sürümü yayınla']")
-    run(["docker", "run", "--env", "DB_FILE=:memory:", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
+    name="clinecan-preview-"+uuid.uuid4().hex
+    try:
+        run(["docker", "run", "--name", name, "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=16m", "--ulimit", "fsize=8388608:8388608", "--env", "DB_FILE=/tmp/local.sqlite", "--rm", "--network=none", "--read-only", "--cap-drop=ALL",
          "--security-opt=no-new-privileges", "--user=1000:1000", "--pids-limit=48",
          "--memory=192m", "--cpus=0.5", "--log-driver=none", "--workdir=/app",
          "--mount", f"type=bind,src={root},dst=/app,readonly", "--entrypoint=timeout",
          "clinecan-sandbox:phase3", "12", "node", "--input-type=module", "-e", probe],
-        check=True, timeout=30)
+            check=True, timeout=45)
+    except TimeoutExpired:
+        run(["docker","rm","-f",name],timeout=10,check=False)
+        raise

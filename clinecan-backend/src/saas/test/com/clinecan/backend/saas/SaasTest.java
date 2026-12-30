@@ -314,4 +314,66 @@ class SaasTest {
             user.call("POST", "login", "email=" + email + "&password=" + fresh, 204);
         }
     }
+
+    @Autowired ProjectEditor editor;
+    @Autowired GithubPreview github;
+
+    @Test void simultaneousOwnersAndRetries() throws Exception {
+        var users=new ArrayList<String>();
+        for(int i=0;i<6;i++){
+            String address=i+email;
+            service.register(address,"Ada",password);
+            db.update("update account set verified=true where email=?",address);
+            users.add(address);
+        }
+        var requests=new ArrayList<Callable<UUID>>();
+        for(String address: users) {
+            UUID key=UUID.randomUUID();
+            for(int i=0;i<5;i++) requests.add(()->queue.enqueue(address,key,"demo").id());
+        }
+        Collections.shuffle(requests);
+        long start=System.nanoTime();
+        try(var pool=Executors.newFixedThreadPool(8)){
+            var jobs=new HashSet<UUID>();
+            for(var f:pool.invokeAll(requests)) jobs.add(f.get());
+            assertEquals(users.size(),jobs.size());
+            for(String address:users){
+                var job=queue.list(address).getFirst();
+                assertEquals(0,service.dashboard(address).balance());
+                queue.cancel(address,job.id());
+                assertEquals(3,service.dashboard(address).balance());
+            }
+        }
+        System.out.println("storage52 6 users 30 admissions plus refunds ms="+(System.nanoTime()-start)/1000000);
+    }
+
+    @Test void meteredForkAndHistoryQuota() throws Exception {
+        UUID owner=verified(), id=UUID.randomUUID();
+        var initial=Starter.build("[WEB:tasks] Demo").files();
+        db.update("insert into project(id,owner,request_id,name,prompt,files,created_at) values(?,?,?,'demo','demo',?,now())",
+            id,owner,UUID.randomUUID(),json.writeValueAsString(initial));
+        var session=new org.springframework.mock.web.MockHttpSession();
+        var state=github.start(()->email,id,session);
+        assertEquals("SIMULATION",github.simulate(()->email,id,session,state).mode());
+        assertThrows(ResponseStatusException.class,()->github.simulate(()->email,id,session,state));
+        var input=new ProjectEditor.Fork(UUID.randomUUID(),0L,"Add help",ModelRate.ECONOMY,ModelRate.ECONOMY.hold());
+        var job=editor.fork(()->email,id,input);
+        assertEquals(job.id(),editor.fork(()->email,id,input).id());
+        new GenerationWorker(queue,provider).tick();
+        var done=queue.list(email).getFirst();
+        assertEquals("COMPLETED",done.state());
+        assertTrue(done.charged()>0 && done.charged()<=job.reserved());
+        assertNotEquals(id,done.projectId());
+        assertTrue(editor.load(()->email,done.projectId()).files().getFirst().content().contains("Add help"));
+        assertEquals(initial,editor.load(()->email,id).files());
+        long start=System.nanoTime();
+        for(long revision=0; revision<30; revision++)
+            editor.save(()->email,id,new ProjectEditor.Edit(revision,"style.css","body{opacity:1} /*"+revision+"*/"));
+        assertEquals(25,editor.history(()->email,id).size());
+        System.out.println("storage52 30 writes ms="+(System.nanoTime()-start)/1000000+" snapshots="+db.queryForMap(
+            "select sum(octet_length(files)) as logical_bytes,sum(pg_column_size(files)) as file_bytes from project_version where project_id=?",id));
+        assertFalse(WorkspaceQuota.fits(db,owner,WorkspaceQuota.BYTES,true));
+        for(int i=2;i<50;i++) db.update("insert into project(id,owner,request_id,name,prompt,files,created_at) values(?,?,?,'x','x','[]',now())",UUID.randomUUID(),owner,UUID.randomUUID());
+        assertEquals(507,assertThrows(ResponseStatusException.class,()->queue.enqueue(email,UUID.randomUUID(),"blocked")).getStatusCode().value());
+    }
 }

@@ -83,3 +83,23 @@ export async function raster(file:File) {
   const rgb=ctx.getImageData(0,0,1,1).data.slice(0,3);
   return {data,color:"#"+Array.from(rgb,n=>n.toString(16).padStart(2,"0")).join("")};
 }
+
+export function plan(files:GeneratedFile[],request:string,history:string[],image?:string) {
+  const repeat=/^(repeat|tekrarla)$/i.test(request);
+  const input=repeat?history[0]?.replace(/^💬 /,""):request;
+  if(!input || input.length>480) throw Error("limit");
+  const steps=image?[input]:input.split(/\s+(?:ve|and|then|sonra)\s+|;\s*/i);
+  if(steps.length>6) throw Error("limit");
+  const next=steps.reduce((draft,step)=>revise(draft,step.trim(),image),files);
+  if(JSON.stringify(next).length>1500000) throw Error("limit");
+  return next;
+}
+
+export function move(files:GeneratedFile[],from:string,to:string){
+  if(!from||!to||to.startsWith(from+"/")) throw Error();
+  const next=files.map(f=>f.path===from||f.path.startsWith(from+"/")?
+    {...f,path:to+f.path.slice(from.length)}:f);
+  if(!next.some((f,i)=>f.path!==files[i].path)||
+      new Set(next.map(f=>f.path.toLowerCase())).size!==next.length) throw Error();
+  return next;
+}

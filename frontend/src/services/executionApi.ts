@@ -1,3 +1,4 @@
+import { tr } from "../locale.ts";
 import { httpError, errorMessage } from "./readiness.ts";
 import { API_URL, parseAgentResponse } from "./agentApi.ts";
 import type { AgentResponse, AgentStep, GenerationMode, TerminalEvent } from "../types/agent.ts";
@@ -16,7 +17,7 @@ export function parseProgress(value: unknown, id: string): Progress {
   if (!object(value) || value.executionId !== id || !Number.isSafeInteger(value.sequence) || Number(value.sequence) < 1 || Number(value.sequence) > 100 ||
       typeof value.timestamp !== "string" || !Number.isFinite(Date.parse(value.timestamp)) || typeof value.stage !== "string" ||
       !["RUNNING", "COMPLETED", "FAILED"].includes(String(value.status)) || typeof value.message !== "string" || value.message.length > 8000)
-    throw new Error("Geçersiz yürütme olayı.");
+    throw new Error(tr("Geçersiz yürütme olayı.","Invalid execution event."));
   return value as unknown as Progress;
 }
 export function parseExecution(value: unknown): ExecutionSnapshot {
@@ -24,19 +25,19 @@ export function parseExecution(value: unknown): ExecutionSnapshot {
       !["CREATED", "RUNNING", "REPAIRING", ...terminal].includes(String(value.status)) || !["DEMO", "LLM"].includes(String(value.generationMode)) ||
       !Array.isArray(value.events) || value.events.length > 100 || !object(value.preview) || typeof value.preview.available !== "boolean" ||
       !Number.isInteger(value.repairAttempts) || Number(value.repairAttempts) < 0 || Number(value.repairAttempts) > 2)
-    throw new Error("Geçersiz yürütme yanıtı.");
+    throw new Error(tr("Geçersiz yürütme yanıtı.","Invalid execution response."));
   value.events.forEach(e => parseProgress(e, String(value.id)));
   if (value.result !== null) parseAgentResponse(value.result);
-  if (value.error !== null && (!object(value.error) || typeof value.error.message !== "string" || typeof value.error.code !== "string")) throw new Error("Geçersiz hata yanıtı.");
-  if (value.build !== null && (!object(value.build) || typeof value.build.success !== "boolean" || typeof value.build.durationMs !== "number")) throw new Error("Geçersiz derleme yanıtı.");
+  if (value.error !== null && (!object(value.error) || typeof value.error.message !== "string" || typeof value.error.code !== "string")) throw new Error(tr("Geçersiz hata yanıtı.","Invalid error response."));
+  if (value.build !== null && (!object(value.build) || typeof value.build.success !== "boolean" || typeof value.build.durationMs !== "number")) throw new Error(tr("Geçersiz derleme yanıtı.","Invalid build response."));
   if (value.preview.available) {
     if (value.status !== "COMPLETED" || !object(value.build) || value.build.success !== true ||
         value.preview.downloadUrl !== `/api/agent/executions/${value.id}/artifact` ||
         typeof value.preview.entryUrl !== "string" ||
         !new RegExp(`^/api/preview/${value.id}/[a-f0-9]{64}/index\\.html$`).test(value.preview.entryUrl))
-      throw new Error("Geçersiz preview/artifact yanıtı.");
+      throw new Error(tr("Geçersiz preview/artifact yanıtı.","Invalid preview or artifact response."));
   } else if (value.preview.entryUrl !== null && value.preview.entryUrl !== undefined) {
-    throw new Error("Geçersiz preview yanıtı.");
+    throw new Error(tr("Geçersiz preview yanıtı.","Invalid preview response."));
   }
   return value as unknown as ExecutionSnapshot;
 }
@@ -62,12 +63,12 @@ export async function runExecution(prompt: string, onProgress: (e: Progress) => 
     const stop = () => { ended = true; stream?.close(); clearTimeout(timeout); options.signal?.removeEventListener("abort", abort); };
     const fail = (message: string) => { if (!ended) { stop(); reject(new Error(message)); } };
     const cancel = () => { void fetch(`${BASE}/${initial.id}`, { method: "DELETE", signal: AbortSignal.timeout(5000) }).catch(() => {}); };
-    const abort = () => { cancel(); fail("İşlem iptal edildi."); };
-    const timeout = setTimeout(() => { cancel(); fail("İşlem zaman aşımına uğradı."); }, options.timeoutMs ?? 910000);
+    const abort = () => { cancel(); fail(tr("İşlem iptal edildi.","Cancelled.")); };
+    const timeout = setTimeout(() => { cancel(); fail(tr("İşlem zaman aşımına uğradı.","Execution timed out.")); }, options.timeoutMs ?? 910000);
     const deliver = (e: Progress) => { if (e.sequence > last) { last = e.sequence; onProgress(e); } };
     const finish = (snapshot: ExecutionSnapshot) => {
       if (ended) return;
-      if (snapshot.id !== initial.id) { fail("Yürütme kimliği eşleşmiyor."); return; }
+      if (snapshot.id !== initial.id) { fail(tr("Yürütme kimliği eşleşmiyor.","Execution ID mismatch.")); return; }
       snapshot.events.forEach(deliver);
       if (terminal.has(snapshot.status)) { stop(); resolve(snapshot); }
     };
@@ -75,14 +76,14 @@ export async function runExecution(prompt: string, onProgress: (e: Progress) => 
     if (options.signal?.aborted) { abort(); return; }
     finish(initial); if (ended) return;
     try { stream = (options.open ?? (url => new EventSource(url)))(`${BASE}/${initial.id}/events`); }
-    catch { cancel(); fail("Canlı bağlantı açılamadı."); return; }
-    stream.addEventListener("progress", event => { if (ended) return; try { deliver(parseProgress(JSON.parse(event.data), initial.id)); } catch { fail("Canlı olay okunamadı."); } });
-    stream.addEventListener("complete", event => { try { finish(parseExecution(JSON.parse(event.data))); } catch { fail("Yürütme sonucu okunamadı."); } });
+    catch { cancel(); fail(tr("Canlı bağlantı açılamadı.","Live connection failed.")); return; }
+    stream.addEventListener("progress", event => { if (ended) return; try { deliver(parseProgress(JSON.parse(event.data), initial.id)); } catch { fail(tr("Canlı olay okunamadı.","Unreadable event.")); } });
+    stream.addEventListener("complete", event => { try { finish(parseExecution(JSON.parse(event.data))); } catch { fail(tr("Yürütme sonucu okunamadı.","Unreadable execution result.")); } });
     // Native EventSource reconnects with Last-Event-ID. Fetch the terminal state if the last frame was lost.
     stream.onerror = () => {
       if (ended || polling) return; polling = true;
       void fetch(`${BASE}/${initial.id}`, { signal: AbortSignal.timeout(10000) }).then(async r => {
-        if (r.status === 404) { fail("Yürütmenin süresi doldu."); return; }
+        if (r.status === 404) { fail(tr("Yürütmenin süresi doldu.","Execution expired.")); return; }
         if (!r.ok) { fail(httpError(r.status)); return; }
         finish(parseExecution(await r.json()));
       }).catch(error => fail(errorMessage(error))).finally(() => { polling = false; });
